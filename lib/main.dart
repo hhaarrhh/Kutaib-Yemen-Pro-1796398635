@@ -1,67 +1,141 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:math' as math;
+import 'dart:io';
+import 'dart:math';
+import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
-import 'package:page_flip/page_flip.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
-import 'package:audioplayers/audioplayers.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:syncfusion_flutter_pdfviewer/pdfviewer.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'data/universities_data.dart';
 
-// تشفير وحماية المفاتيح والتوكن (XOR Obfuscation)
 class SecureVault {
-  static const int _k = 42;
-  static String _enc(String s) => base64Encode(s.codeUnits.map((c) => c ^ _k).toList());
-  static String _dec(String b) => String.fromCharCodes(base64Decode(b).map((c) => c ^ _k));
+  static const String sbUrl = 'https://wrvgzszymptkksbwtlpc.supabase.co';
+  static const String sbKey = 'sb_publishable_z4DhJWiX1Jhk3QhEWPFAmw_5BnVtvfF';
+  static const String botToken = '9087180157:AAFBggn550_MbTxCdo5BR_O0LxtgkNxjUZk';
+  static const String adminChatId = '6273428309';
 
-  static final String _u = _enc('https://wrvgzszymptkksbwtlpc.supabase.co');
-  static final String _a = _enc('sb_publishable_z4DhJWiX1Jhk3QhEWPFAmw_5BnVtvfF');
-  static final String _t = _enc('9087180157:AAFBggn550_MbTxCdo5BR_O0LxtgkNxjUZk');
-  static final String _c = _enc('6273428309');
+  static Map<String, String> get headers => {
+        'apikey': sbKey,
+        'Authorization': 'Bearer $sbKey',
+        'Content-Type': 'application/json',
+        'Prefer': 'return=representation',
+      };
 
-  static String get sbUrl => _dec(_u);
-  static String get sbKey => _dec(_a);
-  static String get botToken => _dec(_t);
-  static String get adminId => _dec(_c);
-}
+  static String hashPass(String raw) {
+    return sha256.convert(utf8.encode('sabri_salt_$raw')).toString();
+  }
 
-// مدير المؤثرات الصوتية العشرة
-class SoundFX {
-  static final AudioPlayer _p = AudioPlayer();
-  static bool enabled = true;
-  static Future<void> play(String name) async {
-    if (!enabled) return;
+  static Future<void> notifyAdmin(String text) async {
     try {
-      await _p.stop();
-      await _p.play(AssetSource('sounds/$name.wav'));
+      await http.post(
+        Uri.parse('https://api.telegram.org/bot$botToken/sendMessage'),
+        body: {'chat_id': adminChatId, 'text': text, 'parse_mode': 'Markdown'},
+      );
     } catch (_) {}
   }
 }
 
-void main() {
+class SoundFX {
+  static bool enabled = true;
+  static void tap() {
+    if (enabled) HapticFeedback.lightImpact();
+  }
+
+  static void success() {
+    if (enabled) HapticFeedback.mediumImpact();
+  }
+
+  static void alert() {
+    if (enabled) HapticFeedback.heavyImpact();
+  }
+}
+
+void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  final prefs = await SharedPreferences.getInstance();
+  SoundFX.enabled = prefs.getBool('sound_fx') ?? true;
   runApp(const SabriApp());
 }
 
-class SabriApp extends StatelessWidget {
+class SabriApp extends StatefulWidget {
   const SabriApp({super.key});
+  static _SabriAppState? of(BuildContext context) =>
+      context.findAncestorStateOfType<_SabriAppState>();
+
+  @override
+  State<SabriApp> createState() => _SabriAppState();
+}
+
+class _SabriAppState extends State<SabriApp> {
+  double _fontScale = 1.0;
+  int _themeIdx = 0;
+
+  final List<List<Color>> themes = [
+    [const Color(0xFF0A0F1E), const Color(0xFF131C31), const Color(0xFFFFC107)], // كحلي ملكي وذهبي
+    [const Color(0xFF000000), const Color(0xFF121212), const Color(0xFF00E5FF)], // ليلي فاحم وسماوي
+    [const Color(0xFF071A14), const Color(0xFF0F2E24), const Color(0xFF10B981)], // زمردي فاخر
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    _loadPrefs();
+  }
+
+  Future<void> _loadPrefs() async {
+    final p = await SharedPreferences.getInstance();
+    setState(() {
+      _fontScale = p.getDouble('font_scale') ?? 1.0;
+      _themeIdx = p.getInt('theme_idx') ?? 0;
+    });
+  }
+
+  void updateSettings({double? fontScale, int? themeIdx}) async {
+    final p = await SharedPreferences.getInstance();
+    setState(() {
+      if (fontScale != null) {
+        _fontScale = fontScale;
+        p.setDouble('font_scale', fontScale);
+      }
+      if (themeIdx != null) {
+        _themeIdx = themeIdx;
+        p.setInt('theme_idx', themeIdx);
+      }
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
+    final t = themes[_themeIdx % themes.length];
     return MaterialApp(
-      title: 'sabri',
       debugShowCheckedModeBanner: false,
+      title: 'sabri',
+      builder: (context, child) {
+        return Directionality(
+          textDirection: TextDirection.rtl,
+          child: MediaQuery(
+            data: MediaQuery.of(context).copyWith(
+              textScaler: TextScaler.linear(_fontScale),
+            ),
+            child: child!,
+          ),
+        );
+      },
       theme: ThemeData.dark().copyWith(
-        scaffoldBackgroundColor: const Color(0xFF060913),
-        colorScheme: const ColorScheme.dark(primary: Color(0xFFF59E0B), secondary: Color(0xFF38BDF8)),
-        textTheme: GoogleFonts.almaraiTextTheme(ThemeData.dark().textTheme),
+        scaffoldBackgroundColor: t[0],
+        cardColor: t[1],
+        primaryColor: t[2],
+        colorScheme: ColorScheme.dark(primary: t[2], secondary: t[2]),
       ),
-      home: const Directionality(textDirection: TextDirection.rtl, child: GatekeeperScreen()),
+      home: const GatekeeperScreen(),
     );
   }
 }
 
-// شاشة الفحص والتوجيه (حظر / صيانة / دخول تلقائي)
 class GatekeeperScreen extends StatefulWidget {
   const GatekeeperScreen({super.key});
   @override
@@ -70,733 +144,780 @@ class GatekeeperScreen extends StatefulWidget {
 
 class _GatekeeperScreenState extends State<GatekeeperScreen> {
   bool _loading = true;
-  bool _locked = false;
-  String _lockMsg = '';
-  bool _banned = false;
-  Map<String, dynamic>? _student;
-  Map<String, dynamic> _config = {};
+  bool _loggedIn = false;
 
   @override
   void initState() {
     super.initState();
-    _initCheck();
+    _checkAuth();
   }
 
-  Future<void> _initCheck() async {
-    final prefs = await SharedPreferences.getInstance();
-    SoundFX.enabled = prefs.getBool('sfx') ?? true;
-    final savedUser = prefs.getString('username');
-
-    try {
-      final cfgRes = await http.get(
-        Uri.parse('${SecureVault.sbUrl}/rest/v1/app_config?id=eq.1'),
-        headers: {'apikey': SecureVault.sbKey, 'Authorization': 'Bearer ${SecureVault.sbKey}'},
-      ).timeout(const Duration(seconds: 8));
-      if (cfgRes.statusCode == 200) {
-        final list = jsonDecode(cfgRes.body) as List;
-        if (list.isNotEmpty) {
-          _config = list[0];
-          _locked = _config['is_locked'] == true;
-          _lockMsg = _config['lock_message'] ?? 'التطبيق تحت الصيانة للتحديث';
-        }
-      }
-    } catch (_) {}
-
-    if (savedUser != null && savedUser.isNotEmpty) {
-      _student = {
-        'username': savedUser,
-        'full_name': prefs.getString('full_name') ?? savedUser,
-        'age': prefs.getInt('age') ?? 19,
-        'is_vip': prefs.getBool('is_vip') ?? false,
-        'points': prefs.getInt('points') ?? 0,
-      };
-      try {
-        final stdRes = await http.get(
-          Uri.parse('${SecureVault.sbUrl}/rest/v1/students?username=eq.$savedUser'),
-          headers: {'apikey': SecureVault.sbKey, 'Authorization': 'Bearer ${SecureVault.sbKey}'},
-        ).timeout(const Duration(seconds: 8));
-        if (stdRes.statusCode == 200) {
-          final list = jsonDecode(stdRes.body) as List;
-          if (list.isNotEmpty) {
-            _student = list[0];
-            _banned = _student!['is_banned'] == true;
-            await prefs.setBool('is_vip', _student!['is_vip'] == true);
-            await prefs.setInt('points', _student!['points'] ?? 0);
-          }
-        }
-      } catch (_) {}
-    }
-
-    if (mounted) setState(() => _loading = false);
+  Future<void> _checkAuth() async {
+    final p = await SharedPreferences.getInstance();
+    final u = p.getString('username') ?? '';
+    setState(() {
+      _loggedIn = u.isNotEmpty;
+      _loading = false;
+    });
   }
 
   @override
   Widget build(BuildContext context) {
     if (_loading) {
-      return Scaffold(
-        body: Center(
-          child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-            const Loli3DAvatar(size: 130, glow: true),
-            const SizedBox(height: 20),
-            Text('منصة صبري • sabri', style: GoogleFonts.almarai(fontSize: 24, fontWeight: FontWeight.w900, color: const Color(0xFFF59E0B))),
-            const SizedBox(height: 12),
-            const CircularProgressIndicator(color: Color(0xFFF59E0B)),
-          ]),
-        ),
-      );
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
-    if (_locked) {
-      return Scaffold(
-        body: Center(
-          child: Padding(
-            padding: const EdgeInsets.all(28),
-            child: GlassCard(
-              borderColor: Colors.redAccent,
-              child: Column(mainAxisSize: MainAxisSize.min, children: [
-                const Icon(Icons.lock_clock_rounded, color: Colors.redAccent, size: 64),
-                const SizedBox(height: 16),
-                Text('التطبيق متوقف مؤقتاً', style: GoogleFonts.almarai(fontSize: 22, fontWeight: FontWeight.w900, color: Colors.white)),
-                const SizedBox(height: 10),
-                Text(_lockMsg, textAlign: TextAlign.center, style: GoogleFonts.almarai(fontSize: 15, color: Colors.white70, height: 1.6)),
-                const SizedBox(height: 20),
-                ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFF59E0B), foregroundColor: Colors.black),
-                  onPressed: () { SoundFX.play('tap'); setState(() => _loading = true); _initCheck(); },
-                  icon: const Icon(Icons.refresh_rounded),
-                  label: const Text('تحديث الحالة', style: TextStyle(fontWeight: FontWeight.bold)),
-                )
-              ]),
-            ),
-          ),
-        ),
-      );
-    }
-    if (_banned) {
-      return Scaffold(
-        body: Center(
-          child: Padding(
-            padding: const EdgeInsets.all(28),
-            child: GlassCard(
-              borderColor: Colors.red,
-              child: Column(mainAxisSize: MainAxisSize.min, children: [
-                const Icon(Icons.block_rounded, color: Colors.red, size: 64),
-                const SizedBox(height: 16),
-                Text('تم حظر حسابك من المنصة', style: GoogleFonts.almarai(fontSize: 20, fontWeight: FontWeight.w900, color: Colors.redAccent)),
-                const SizedBox(height: 10),
-                Text('للاستفسار تواصل مع المطور @vv_g_l', style: GoogleFonts.almarai(color: Colors.white70)),
-              ]),
-            ),
-          ),
-        ),
-      );
-    }
-    if (_student == null) {
-      return AuthScreen(onSuccess: (std) => setState(() => _student = std));
-    }
-    return MainDashboard(student: _student!, config: _config, onRefresh: _initCheck);
+    return _loggedIn ? const MainShell() : const AuthScreen();
   }
 }
 
-// بطاقة زجاجية فاخرة بحدود ذهبية
-class GlassCard extends StatelessWidget {
-  final Widget child;
-  final Color borderColor;
-  final EdgeInsetsGeometry padding;
-  const GlassCard({super.key, required this.child, this.borderColor = const Color(0x55F59E0B), this.padding = const EdgeInsets.all(18)});
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: padding,
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(begin: Alignment.topRight, end: Alignment.bottomLeft, colors: [Color(0xFF131B2E), Color(0xFF0B101D)]),
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: borderColor, width: 1.4),
-        boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.45), blurRadius: 18, offset: const Offset(0, 8))],
-      ),
-      child: child,
-    );
-  }
-}
-
-// شخصية القط لولي التفاعلية ثلاثية الأبعاد (نفس الصورة تماماً مع حركة 3D وتوهج)
-class Loli3DAvatar extends StatefulWidget {
-  final double size;
-  final bool glow;
-  final VoidCallback? onTap;
-  const Loli3DAvatar({super.key, this.size = 90, this.glow = false, this.onTap});
-  @override
-  State<Loli3DAvatar> createState() => _Loli3DAvatarState();
-}
-
-class _Loli3DAvatarState extends State<Loli3DAvatar> with SingleTickerProviderStateMixin {
-  late AnimationController _ctrl;
-  @override
-  void initState() {
-    super.initState();
-    _ctrl = AnimationController(vsync: this, duration: const Duration(seconds: 3))..repeat(reverse: true);
-  }
-  @override
-  void dispose() {
-    _ctrl.dispose();
-    super.dispose();
-  }
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: () {
-        SoundFX.play('pop');
-        widget.onTap?.call();
-      },
-      child: AnimatedBuilder(
-        animation: _ctrl,
-        builder: (_, child) {
-          final dy = math.sin(_ctrl.value * math.pi) * 6;
-          final tilt = (_ctrl.value - 0.5) * 0.14;
-          return Transform.translate(
-            offset: Offset(0, -dy),
-            child: Transform(
-              alignment: Alignment.center,
-              transform: Matrix4.identity()..setEntry(3, 2, 0.001)..rotateY(tilt),
-              child: child,
-            ),
-          );
-        },
-        child: Container(
-          width: widget.size,
-          height: widget.size,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            border: Border.all(color: const Color(0xFFF59E0B), width: 2.5),
-            boxShadow: [
-              BoxShadow(color: const Color(0xFFF59E0B).withOpacity(widget.glow ? 0.45 : 0.2), blurRadius: 22, spreadRadius: 2),
-            ],
-          ),
-          child: ClipOval(
-            child: Image.asset(
-              'assets/images/loli_cat.jpg',
-              fit: BoxFit.cover,
-              errorBuilder: (_, __, ___) => const CircleAvatar(backgroundColor: Color(0xFF1E293B), child: Icon(Icons.pets, color: Color(0xFFF59E0B), size: 40)),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-// شاشة تسجيل الدخول الفاخرة (يوزر إنجليزي 5 أحرف فأكثر)
 class AuthScreen extends StatefulWidget {
-  final Function(Map<String, dynamic>) onSuccess;
-  const AuthScreen({super.key, required this.onSuccess});
+  const AuthScreen({super.key});
   @override
   State<AuthScreen> createState() => _AuthScreenState();
 }
 
 class _AuthScreenState extends State<AuthScreen> {
+  bool _isRegister = true;
+  bool _obscure = true;
+  bool _busy = false;
   final _nameCtrl = TextEditingController();
-  final _ageCtrl = TextEditingController();
+  final _ageCtrl = TextEditingController(text: '19');
   final _userCtrl = TextEditingController();
-  bool _submitting = false;
-  String _err = '';
+  final _passCtrl = TextEditingController();
 
-  bool get _validUser => RegExp(r'^[a-zA-Z0-9]{5,}$').hasMatch(_userCtrl.text.trim());
+  bool _validPassword(String p) {
+    if (p.length < 9) return false;
+    final hasLetter = RegExp(r'[A-Za-z]').hasMatch(p);
+    final hasDigit = RegExp(r'[0-9]').hasMatch(p);
+    return hasLetter && hasDigit;
+  }
 
-  Future<void> _register() async {
+  Future<void> _submit() async {
+    SoundFX.tap();
+    final u = _userCtrl.text.trim().toLowerCase();
+    final pass = _passCtrl.text.trim();
     final name = _nameCtrl.text.trim();
-    final age = int.tryParse(_ageCtrl.text.trim()) ?? 0;
-    final user = _userCtrl.text.trim().toLowerCase();
 
-    if (name.length < 3 || age < 14 || age > 60 || !_validUser) {
-      SoundFX.play('error');
-      setState(() => _err = 'تأكد من الاسم، العمر، ويوزر إنجليزي لا يقل عن 5 أحرف/أرقام.');
+    if (!RegExp(r'^[a-z0-9_]{3,20}$').hasMatch(u)) {
+      _msg('اليوزر يجب أن يكون أحرف إنجليزية وأرقام فقط (3-20 خانة)');
+      return;
+    }
+    if (!_validPassword(pass)) {
+      _msg('كلمة المرور يجب أن لا تقل عن 9 خانات وتحتوي على حروف إنجليزية وأرقام معاً!');
+      return;
+    }
+    if (_isRegister && name.isEmpty) {
+      _msg('يرجى إدخال اسمك الكامل');
       return;
     }
 
-    setState(() { _submitting = true; _err = ''; });
-    SoundFX.play('tap');
-
-    Map<String, dynamic> stdData = {'username': user, 'full_name': name, 'age': age, 'is_vip': false, 'is_banned': false, 'points': 0};
+    setState(() => _busy = true);
+    final hash = SecureVault.hashPass(pass);
+    final sessionToken = '${DateTime.now().millisecondsSinceEpoch}_${Random().nextInt(99999)}';
+    final deviceName = 'Android (${Platform.operatingSystemVersion.split(' ').first})';
 
     try {
-      final chk = await http.get(
-        Uri.parse('${SecureVault.sbUrl}/rest/v1/students?username=eq.$user'),
-        headers: {'apikey': SecureVault.sbKey, 'Authorization': 'Bearer ${SecureVault.sbKey}'},
+      final checkRes = await http.get(
+        Uri.parse('${SecureVault.sbUrl}/rest/v1/students?username=eq.$u'),
+        headers: SecureVault.headers,
       );
-      if (chk.statusCode == 200 && (jsonDecode(chk.body) as List).isNotEmpty) {
-        stdData = (jsonDecode(chk.body) as List)[0];
-        if (stdData['is_banned'] == true) {
-          SoundFX.play('error');
-          setState(() { _submitting = false; _err = 'هذا الحساب محظور من المنصة.'; });
+      final list = jsonDecode(checkRes.body) as List;
+
+      if (_isRegister) {
+        if (list.isNotEmpty) {
+          _msg('هذا اليوزر محجوز مسبقاً! اختر يوزر آخر أو سجّل الدخول.');
+          setState(() => _busy = false);
           return;
         }
-      } else {
+        final age = int.tryParse(_ageCtrl.text.trim()) ?? 19;
         await http.post(
           Uri.parse('${SecureVault.sbUrl}/rest/v1/students'),
-          headers: {'apikey': SecureVault.sbKey, 'Authorization': 'Bearer ${SecureVault.sbKey}', 'Content-Type': 'application/json'},
-          body: jsonEncode(stdData),
+          headers: SecureVault.headers,
+          body: jsonEncode({
+            'username': u,
+            'full_name': name,
+            'age': age,
+            'password_hash': hash,
+            'session_token': sessionToken,
+            'device_info': deviceName,
+            'points': 50,
+            'loli_coins': 100,
+          }),
         );
-        // إشعار فوري للمطور على تليجرام
-        await http.post(
-          Uri.parse('https://api.telegram.org/bot${SecureVault.botToken}/sendMessage'),
-          body: {'chat_id': SecureVault.adminId, 'text': '🔔 طالب جديد سجل في منصة صبري!\n👤 الاسم: $name\n🎂 العمر: $age\n🆔 اليوزر: @$user'},
+        await SecureVault.notifyAdmin('🆕 **طالب جديد انضم للمنصة!**\n👤 الاسم: $name\n🆔 اليوزر: `$u`\n🎂 العمر: $age');
+      } else {
+        if (list.isEmpty) {
+          _msg('الحساب غير موجود! أنشئ حساباً جديداً أولاً.');
+          setState(() => _busy = false);
+          return;
+        }
+        final user = list.first;
+        final savedHash = (user['password_hash'] ?? '').toString();
+        if (savedHash.isNotEmpty && savedHash != hash) {
+          _msg('❌ كلمة المرور غير صحيحة!');
+          setState(() => _busy = false);
+          return;
+        }
+        await http.patch(
+          Uri.parse('${SecureVault.sbUrl}/rest/v1/students?username=eq.$u'),
+          headers: SecureVault.headers,
+          body: jsonEncode({
+            if (savedHash.isEmpty) 'password_hash': hash,
+            'session_token': sessionToken,
+            'device_info': deviceName,
+          }),
         );
       }
-    } catch (_) {}
 
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('username', stdData['username']);
-    await prefs.setString('full_name', stdData['full_name']);
-    await prefs.setInt('age', stdData['age']);
-    await prefs.setBool('is_vip', stdData['is_vip'] == true);
-    await prefs.setInt('points', stdData['points'] ?? 0);
+      final p = await SharedPreferences.getInstance();
+      await p.setString('username', u);
+      await p.setString('session_token', sessionToken);
+      if (mounted) {
+        Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => const MainShell()));
+      }
+    } catch (e) {
+      _msg('تأكد من اتصالك بالإنترنت: $e');
+    }
+    if (mounted) setState(() => _busy = false);
+  }
 
-    SoundFX.play('unlock');
-    widget.onSuccess(stdData);
+  void _msg(String t) {
+    SoundFX.alert();
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t), backgroundColor: Colors.redAccent));
   }
 
   @override
   Widget build(BuildContext context) {
+    final gold = Theme.of(context).primaryColor;
     return Scaffold(
       body: SafeArea(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.all(22),
-          child: Column(children: [
-            const SizedBox(height: 16),
-            const Loli3DAvatar(size: 115, glow: true),
-            const SizedBox(height: 14),
-            Text('منصة صبري للتأهيل الجامعي', style: GoogleFonts.almarai(fontSize: 22, fontWeight: FontWeight.w900, color: const Color(0xFFF59E0B))),
-            Text('بإشراف المطور: @vv_g_l', style: GoogleFonts.almarai(fontSize: 13, color: Colors.white60)),
-            const SizedBox(height: 24),
-            GlassCard(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('تسجيل الدخول السحابي', style: GoogleFonts.almarai(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.white)),
-                const SizedBox(height: 16),
-                TextField(
-                  controller: _nameCtrl,
-                  decoration: InputDecoration(
-                    labelText: 'الاسم الكامل',
-                    prefixIcon: const Icon(Icons.person_rounded, color: Color(0xFFF59E0B)),
-                    filled: true,
-                    fillColor: const Color(0xFF080C18),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
-                  ),
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            children: [
+              const SizedBox(height: 16),
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(color: gold, width: 2),
+                  boxShadow: [BoxShadow(color: gold.withOpacity(0.25), blurRadius: 20)],
                 ),
-                const SizedBox(height: 14),
-                TextField(
-                  controller: _ageCtrl,
-                  keyboardType: TextInputType.number,
-                  decoration: InputDecoration(
-                    labelText: 'العمر',
-                    prefixIcon: const Icon(Icons.cake_rounded, color: Color(0xFFF59E0B)),
-                    filled: true,
-                    fillColor: const Color(0xFF080C18),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
-                  ),
-                ),
-                const SizedBox(height: 14),
-                TextField(
-                  controller: _userCtrl,
-                  onChanged: (_) => setState(() {}),
-                  decoration: InputDecoration(
-                    labelText: 'اسم المستخدم (إنجليزي 5 أحرف فأكثر)',
-                    hintText: 'مثال: ahmed2026',
-                    prefixIcon: const Icon(Icons.alternate_email_rounded, color: Color(0xFFF59E0B)),
-                    suffixIcon: Icon(_validUser ? Icons.check_circle_rounded : Icons.info_outline, color: _validUser ? Colors.greenAccent : Colors.white38),
-                    filled: true,
-                    fillColor: const Color(0xFF080C18),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
-                  ),
-                ),
-                if (_err.isNotEmpty) ...[
-                  const SizedBox(height: 10),
-                  Text(_err, style: const TextStyle(color: Colors.redAccent, fontSize: 13)),
-                ],
-                const SizedBox(height: 20),
-                SizedBox(
-                  width: double.infinity,
-                  height: 52,
-                  child: ElevatedButton(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFFF59E0B),
-                      foregroundColor: Colors.black,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                child: Image.asset('assets/images/loli_cat.png', height: 100, errorBuilder: (_, __, ___) => Icon(Icons.pets, size: 70, color: gold)),
+              ),
+              const SizedBox(height: 14),
+              Text('منصة صبري للتأهيل الجامعي', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: gold)),
+              const Text('بوابتك الذكية لاختبارات القبول والملازم التفاعلية', style: TextStyle(color: Colors.white70, fontSize: 13)),
+              const SizedBox(height: 24),
+              Row(
+                children: [
+                  Expanded(
+                    child: ElevatedButton(
+                      style: ElevatedButton.styleFrom(backgroundColor: _isRegister ? gold : Colors.white10, foregroundColor: _isRegister ? Colors.black : Colors.white),
+                      onPressed: () => setState(() => _isRegister = true),
+                      child: const Text('حساب جديد'),
                     ),
-                    onPressed: _submitting ? null : _register,
-                    child: _submitting
-                        ? const CircularProgressIndicator(color: Colors.black)
-                        : Text('دخول المنصة وحفظ الحساب', style: GoogleFonts.almarai(fontSize: 16, fontWeight: FontWeight.w900)),
                   ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: ElevatedButton(
+                      style: ElevatedButton.styleFrom(backgroundColor: !_isRegister ? gold : Colors.white10, foregroundColor: !_isRegister ? Colors.black : Colors.white),
+                      onPressed: () => setState(() => _isRegister = false),
+                      child: const Text('تسجيل الدخول'),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 18),
+              if (_isRegister) ...[
+                TextField(controller: _nameCtrl, decoration: const InputDecoration(labelText: 'الاسم الكامل', prefixIcon: Icon(Icons.person), border: OutlineInputBorder())),
+                const SizedBox(height: 12),
+                TextField(controller: _ageCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'العمر', prefixIcon: Icon(Icons.cake), border: OutlineInputBorder())),
+                const SizedBox(height: 12),
+              ],
+              TextField(controller: _userCtrl, decoration: const InputDecoration(labelText: 'اسم المستخدم (إنجليزي فقط)', prefixIcon: Icon(Icons.alternate_email), border: OutlineInputBorder())),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _passCtrl,
+                obscureText: _obscure,
+                decoration: InputDecoration(
+                  labelText: 'كلمة المرور (9 خانات على الأقل: حروف + أرقام)',
+                  prefixIcon: const Icon(Icons.lock),
+                  suffixIcon: IconButton(icon: Icon(_obscure ? Icons.visibility : Icons.visibility_off), onPressed: () => setState(() => _obscure = !_obscure)),
+                  border: const OutlineInputBorder(),
                 ),
-              ]),
-            ),
-          ]),
+              ),
+              const SizedBox(height: 22),
+              SizedBox(
+                width: double.infinity,
+                height: 50,
+                child: ElevatedButton(
+                  style: ElevatedButton.styleFrom(backgroundColor: gold, foregroundColor: Colors.black),
+                  onPressed: _busy ? null : _submit,
+                  child: _busy ? const CircularProgressIndicator(color: Colors.black) : Text(_isRegister ? 'إنشاء حساب آمن والدخول 🚀' : 'دخول آمن 🔐', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
 }
 
-// الشاشة الرئيسية المتكاملة (5 أقسام + القط لولي + إشعار النار + الدردشة + VIP)
-class MainDashboard extends StatefulWidget {
-  final Map<String, dynamic> student;
-  final Map<String, dynamic> config;
-  final VoidCallback onRefresh;
-  const MainDashboard({super.key, required this.student, required this.config, required this.onRefresh});
+class MainShell extends StatefulWidget {
+  const MainShell({super.key});
   @override
-  State<MainDashboard> createState() => _MainDashboardState();
+  State<MainShell> createState() => _MainShellState();
 }
 
-class _MainDashboardState extends State<MainDashboard> {
-  int _tab = 0;
-  List<String> _favorites = [];
-  int _loliStep = 0;
-
-  final List<String> _loliGuides = [
-    'أهلاً بك يا بطل! أنا لولي مرشدك الذكي 👑 اضغط عليّ في أي وقت لأشرح لك أقسام المنصة!',
-    '1️⃣ من قسم الجامعات: اختر جامعتك وتخصصك وحمّل فقط الملازم التي تحتاجها لتوفير الإنترنت.',
-    '2️⃣ من قسم الاختبارات والمنافسة: اختبر مستواك ونافس الطلاب على الصدارة في تحديات النار 🔥.',
-    '3️⃣ من ركن استراحة لولي: خذ 5 دقائق راحة بعد المذاكرة لتلعب معي وتجدد نشاطك 🐾!',
-  ];
+class _MainShellState extends State<MainShell> {
+  int _idx = 0;
+  Timer? _syncTimer;
+  Map<String, dynamic> _me = {};
+  Map<String, dynamic> _cfg = {};
+  List<dynamic> _notifs = [];
+  String _username = '';
 
   @override
   void initState() {
     super.initState();
-    _loadFavs();
+    _initSync();
   }
 
-  Future<void> _loadFavs() async {
+  Future<void> _initSync() async {
     final p = await SharedPreferences.getInstance();
-    setState(() => _favorites = p.getStringList('favs') ?? []);
+    _username = p.getString('username') ?? '';
+    await _syncAll();
+    _syncTimer = Timer.periodic(const Duration(seconds: 5), (_) => _syncAll());
   }
 
-  Future<void> _toggleFav(String spec) async {
-    SoundFX.play('toggle');
-    final p = await SharedPreferences.getInstance();
-    setState(() {
-      if (_favorites.contains(spec)) {
-        _favorites.remove(spec);
-      } else {
-        _favorites.add(spec);
+  Future<void> _syncAll() async {
+    if (_username.isEmpty) return;
+    try {
+      final p = await SharedPreferences.getInstance();
+      final localToken = p.getString('session_token') ?? '';
+
+      final uRes = await http.get(Uri.parse('${SecureVault.sbUrl}/rest/v1/students?username=eq.$_username'), headers: SecureVault.headers);
+      if (uRes.statusCode == 200) {
+        final uList = jsonDecode(uRes.body) as List;
+        if (uList.isNotEmpty) {
+          final user = uList.first;
+          final remoteToken = (user['session_token'] ?? '').toString();
+          if (remoteToken.isNotEmpty && localToken.isNotEmpty && remoteToken != localToken) {
+            _syncTimer?.cancel();
+            await p.remove('username');
+            if (mounted) {
+              Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => const AuthScreen()));
+            }
+            return;
+          }
+          if (mounted) setState(() => _me = user);
+        }
       }
-    });
-    await p.setStringList('favs', _favorites);
+
+      final cRes = await http.get(Uri.parse('${SecureVault.sbUrl}/rest/v1/app_config?id=eq.1'), headers: SecureVault.headers);
+      if (cRes.statusCode == 200) {
+        final cList = jsonDecode(cRes.body) as List;
+        if (cList.isNotEmpty && mounted) setState(() => _cfg = cList.first);
+      }
+
+      final nRes = await http.get(Uri.parse('${SecureVault.sbUrl}/rest/v1/user_notifications?target_username=eq.$_username&order=id.desc&limit=20'), headers: SecureVault.headers);
+      if (nRes.statusCode == 200 && mounted) {
+        setState(() => _notifs = jsonDecode(nRes.body) as List);
+      }
+    } catch (_) {}
+  }
+
+  @override
+  void dispose() {
+    _syncTimer?.cancel();
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final isVip = widget.student['is_vip'] == true;
-    final compTitle = (widget.config['comp_title'] ?? '').toString();
+    final gold = Theme.of(context).primaryColor;
+    if (_me['is_banned'] == true) {
+      return const Scaffold(body: Center(child: Text('🚫 تم حظر حسابك لمخالفة قوانين المنصة.', style: TextStyle(color: Colors.redAccent, fontSize: 18, fontWeight: FontWeight.bold))));
+    }
+    if (_cfg['is_locked'] == true) {
+      return Scaffold(
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.engineering, size: 70, color: gold),
+                const SizedBox(height: 16),
+                Text(_cfg['lock_message'] ?? 'التطبيق تحت الصيانة للتحديث', textAlign: TextAlign.center, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    final unreadCount = _notifs.where((n) => n['is_read'] != true).length;
 
     final pages = [
-      _buildHomeTab(isVip, compTitle),
-      QuizTab(student: widget.student, compSpecialty: widget.config['comp_specialty'] ?? ''),
-      DiscussionTab(student: widget.student, chatEnabled: widget.config['chat_enabled'] != false),
-      const LoliPlayroomTab(),
-      ProfileSettingsTab(student: widget.student, onRefresh: widget.onRefresh),
+      HomeTab(me: _me, cfg: _cfg, notifs: _notifs, onRefresh: _syncAll),
+      ExamsTab(me: _me, onRefresh: _syncAll),
+      ChatTab(me: _me, cfg: _cfg),
+      LoliGameTab(me: _me, onRefresh: _syncAll),
+      ProfileSettingsTab(me: _me, onRefresh: _syncAll),
     ];
 
     return Scaffold(
       appBar: AppBar(
-        backgroundColor: const Color(0xFF0B101D),
-        elevation: 0,
-        title: Row(children: [
-          Text('sabri', style: GoogleFonts.almarai(fontSize: 20, fontWeight: FontWeight.w900, color: const Color(0xFFF59E0B))),
-          const SizedBox(width: 8),
-          if (isVip) Image.asset('assets/images/vip_badge.png', width: 22, height: 22, errorBuilder: (_, __, ___) => const Icon(Icons.verified, color: Colors.amber, size: 20)),
-        ]),
+        backgroundColor: Theme.of(context).cardColor,
+        title: Row(
+          children: [
+            Image.asset('assets/images/loli_cat.png', height: 32, errorBuilder: (_, __, ___) => Icon(Icons.pets, color: gold)),
+            const SizedBox(width: 8),
+            Text('sabri', style: TextStyle(color: gold, fontWeight: FontWeight.bold)),
+            if (_me['is_vip'] == true) ...[
+              const SizedBox(width: 6),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(color: gold, borderRadius: BorderRadius.circular(8)),
+                child: Text('${_me['vip_status_emoji'] ?? '👑'} VIP', style: const TextStyle(color: Colors.black, fontSize: 11, fontWeight: FontWeight.bold)),
+              ),
+            ],
+          ],
+        ),
         actions: [
+          Stack(
+            children: [
+              IconButton(
+                icon: const Icon(Icons.notifications),
+                onPressed: () => _showNotifications(context),
+              ),
+              if (unreadCount > 0)
+                Positioned(
+                  right: 8,
+                  top: 8,
+                  child: Container(
+                    padding: const EdgeInsets.all(4),
+                    decoration: const BoxDecoration(color: Colors.redAccent, shape: BoxShape.circle),
+                    child: Text('$unreadCount', style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold)),
+                  ),
+                ),
+            ],
+          ),
           IconButton(
-            icon: const Icon(Icons.refresh_rounded, color: Color(0xFFF59E0B)),
-            onPressed: () { SoundFX.play('tap'); widget.onRefresh(); },
-          )
+            icon: const Icon(Icons.support_agent),
+            tooltip: 'مراسلة المطور صبري',
+            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => SupportChatScreen(me: _me))),
+          ),
         ],
       ),
-      body: pages[_tab],
-      bottomNavigationBar: NavigationBar(
-        backgroundColor: const Color(0xFF0B101D),
-        indicatorColor: const Color(0x33F59E0B),
-        selectedIndex: _tab,
-        onDestinationSelected: (i) {
-          SoundFX.play('nav');
-          setState(() => _tab = i);
+      body: pages[_idx],
+      bottomNavigationBar: BottomNavigationBar(
+        currentIndex: _idx,
+        type: BottomNavigationBarType.fixed,
+        selectedItemColor: gold,
+        unselectedItemColor: Colors.white54,
+        onTap: (i) {
+          SoundFX.tap();
+          setState(() => _idx = i);
         },
-        destinations: const [
-          NavigationDestination(icon: Icon(Icons.account_balance_rounded), label: 'الجامعات'),
-          NavigationDestination(icon: Icon(Icons.local_fire_department_rounded), label: 'الاختبارات'),
-          NavigationDestination(icon: Icon(Icons.forum_rounded), label: 'المناقشة'),
-          NavigationDestination(icon: Icon(Icons.pets_rounded), label: 'لولي 3D'),
-          NavigationDestination(icon: Icon(Icons.person_pin_rounded), label: 'حسابي'),
+        items: const [
+          BottomNavigationBarItem(icon: Icon(Icons.school), label: 'الملازم'),
+          BottomNavigationBarItem(icon: Icon(Icons.quiz), label: 'الاختبارات'),
+          BottomNavigationBarItem(icon: Icon(Icons.forum), label: 'المجتمع'),
+          BottomNavigationBarItem(icon: Icon(Icons.videogame_asset), label: 'استراحة لولي'),
+          BottomNavigationBarItem(icon: Icon(Icons.person), label: 'حسابي'),
         ],
       ),
     );
   }
 
-  Widget _buildHomeTab(bool isVip, String compTitle) {
-    final univs = [
-      {'name': 'جامعة إب', 'specs': ['الذكاء الاصطناعي والأمن السيبراني', 'الطب البشري', 'الهندسة', 'الصيدلة']},
-      {'name': 'جامعة الجزيرة', 'specs': ['الأمن السيبراني', 'تقنية المعلومات', 'طب الأسنان', 'إدارة الأعمال']},
-      {'name': 'جامعة صنعاء', 'specs': ['الطب البشري', 'الحاسوب وتقنية المعلومات', 'الهندسة المدنية']},
-      {'name': 'جامعة تعز', 'specs': ['هندسة البرمجيات', 'الطب والعلوم الصحية', 'اللغات والترجمة']},
-    ];
+  void _showNotifications(BuildContext context) async {
+    await http.patch(
+      Uri.parse('${SecureVault.sbUrl}/rest/v1/user_notifications?target_username=eq.$_username'),
+      headers: SecureVault.headers,
+      body: jsonEncode({'is_read': true}),
+    );
+    _syncAll();
+    if (!mounted) return;
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Theme.of(context).cardColor,
+      builder: (_) => ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          const Text('🔔 الإشعارات والتفاعلات الحية', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+          const Divider(),
+          if (_notifs.isEmpty) const Padding(padding: EdgeInsets.all(20), child: Text('لا توجد إشعارات حالياً.')),
+          ..._notifs.map((n) => ListTile(
+                leading: const Icon(Icons.auto_awesome, color: Colors.amber),
+                title: Text(n['title'] ?? ''),
+                subtitle: Text(n['body'] ?? ''),
+              )),
+        ],
+      ),
+    );
+  }
+}
+
+// ==================== 1. تبويب الجامعات والملازم وقارئ PDF الداخلي ====================
+class HomeTab extends StatefulWidget {
+  final Map<String, dynamic> me;
+  final Map<String, dynamic> cfg;
+  final List<dynamic> notifs;
+  final VoidCallback onRefresh;
+  const HomeTab({super.key, required this.me, required this.cfg, required this.notifs, required this.onRefresh});
+
+  @override
+  State<HomeTab> createState() => _HomeTabState();
+}
+
+class _HomeTabState extends State<HomeTab> {
+  final List<String> _yemenUnis = ['جامعة إب', 'جامعة صنعاء', 'جامعة تعز', 'جامعة العلوم والتكنولوجيا', 'جامعة الجزيرة'];
+  String _selectedUni = 'جامعة إب';
+
+  @override
+  Widget build(BuildContext context) {
+    final gold = Theme.of(context).primaryColor;
+    final compTitle = (widget.cfg['comp_title'] ?? '').toString();
 
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(14),
       children: [
-        // شريط الإعلان العاجل من البوت
+        // شريط الإعلان العاجل
         Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-          decoration: BoxDecoration(color: const Color(0x22F59E0B), borderRadius: BorderRadius.circular(14), border: Border.all(color: const Color(0x66F59E0B))),
-          child: Row(children: [
-            const Icon(Icons.campaign_rounded, color: Color(0xFFF59E0B)),
-            const SizedBox(width: 10),
-            Expanded(child: Text(widget.config['announcement'] ?? 'مرحباً بك في منصة صبري!', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold))),
-          ]),
-        ),
-        const SizedBox(height: 14),
-
-        // بطاقة القط لولي المرشد التفاعلي 3D
-        GlassCard(
-          padding: const EdgeInsets.all(14),
-          child: Row(children: [
-            Loli3DAvatar(
-              size: 74,
-              glow: true,
-              onTap: () => setState(() => _loliStep = (_loliStep + 1) % _loliGuides.length),
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Row(children: [
-                  Text('المعلم لولي 3D', style: GoogleFonts.almarai(fontWeight: FontWeight.w900, color: const Color(0xFFF59E0B), fontSize: 14)),
-                  const Spacer(),
-                  Text('اضغط على لولي للتفاعل', style: TextStyle(fontSize: 11, color: Colors.white54)),
-                ]),
-                const SizedBox(height: 6),
-                Text(_loliGuides[_loliStep], style: const TextStyle(fontSize: 13, height: 1.5, color: Colors.white)),
-              ]),
-            ),
-          ]),
-        ),
-        const SizedBox(height: 14),
-
-        // إشعار المنافسة بتأثير النار (PUBG Fire Style) عند إطلاقه من البوت
-        if (compTitle.isNotEmpty) ...[
-          GestureDetector(
-            onTap: () { SoundFX.play('open'); setState(() => _tab = 1); },
-            child: Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                gradient: const LinearGradient(colors: [Color(0xFF7C2D12), Color(0xFFDC2626), Color(0xFFF59E0B)]),
-                borderRadius: BorderRadius.circular(20),
-                boxShadow: [BoxShadow(color: Colors.deepOrange.withOpacity(0.55), blurRadius: 20, spreadRadius: 1)],
-                border: Border.all(color: Colors.amberAccent, width: 2),
-              ),
-              child: Row(children: [
-                const Icon(Icons.local_fire_department_rounded, color: Colors.yellowAccent, size: 42),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text('🔥 منافسة نارية مفتوحة الآن!', style: GoogleFonts.almarai(fontWeight: FontWeight.w900, fontSize: 15, color: Colors.yellowAccent)),
-                    Text('$compTitle • تخصص: ${widget.config['comp_specialty']}', style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.white, fontSize: 13)),
-                  ]),
-                ),
-                const Icon(Icons.arrow_forward_ios_rounded, color: Colors.white),
-              ]),
-            ),
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(color: gold.withOpacity(0.15), borderRadius: BorderRadius.circular(12), border: Border.all(color: gold)),
+          child: Row(
+            children: [
+              Icon(Icons.campaign, color: gold),
+              const SizedBox(width: 8),
+              Expanded(child: Text(widget.cfg['announcement'] ?? 'مرحباً بك في منصة صبري!', style: const TextStyle(fontWeight: FontWeight.bold))),
+            ],
           ),
-          const SizedBox(height: 16),
-        ],
-
-        Text('الجامعات والتخصصات (اضغط النجمة للمفضلة)', style: GoogleFonts.almarai(fontSize: 16, fontWeight: FontWeight.w800, color: Colors.white)),
+        ),
         const SizedBox(height: 10),
-
-        ...univs.map((u) => Padding(
-          padding: const EdgeInsets.only(bottom: 12),
-          child: GlassCard(
+        // إشعار المنافسة النارية PUBG Style
+        if (compTitle.isNotEmpty)
+          Container(
+            margin: const EdgeInsets.only(bottom: 12),
             padding: const EdgeInsets.all(14),
-            child: ExpansionTile(
-              tilePadding: EdgeInsets.zero,
-              leading: const Icon(Icons.account_balance_rounded, color: Color(0xFFF59E0B), size: 30),
-              title: Text(u['name'] as String, style: GoogleFonts.almarai(fontSize: 17, fontWeight: FontWeight.bold)),
-              children: (u['specs'] as List<String>).map((spec) {
-                final isFav = _favorites.contains(spec);
-                return ListTile(
-                  title: Text(spec, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
-                  leading: IconButton(
-                    icon: Icon(isFav ? Icons.star_rounded : Icons.star_border_rounded, color: isFav ? Colors.amber : Colors.white38),
-                    onPressed: () => _toggleFav(spec),
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(colors: [Color(0xFFB71C1C), Color(0xFFFF6F00)]),
+              borderRadius: BorderRadius.circular(14),
+              boxShadow: [BoxShadow(color: Colors.orange.withOpacity(0.4), blurRadius: 12)],
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.local_fire_department, color: Colors.yellow, size: 36),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('🔥 منافسة نارية جارية الآن!', style: TextStyle(fontWeight: FontWeight.bold, color: Colors.yellow)),
+                      Text('$compTitle (${widget.cfg['comp_specialty'] ?? ''})', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                    ],
                   ),
-                  trailing: const Icon(Icons.menu_book_rounded, color: Color(0xFF38BDF8)),
-                  onTap: () {
-                    SoundFX.play('open');
-                    Navigator.push(context, MaterialPageRoute(builder: (_) => Directionality(textDirection: TextDirection.rtl, child: BooksListScreen(university: u['name'] as String, specialty: spec))));
-                  },
-                );
-              }).toList(),
+                ),
+              ],
             ),
           ),
-        )),
+        // بطاقة المعلم لولي (Duolingo Streak)
+        Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(color: Theme.of(context).cardColor, borderRadius: BorderRadius.circular(14)),
+          child: Row(
+            children: [
+              Image.asset('assets/images/loli_cat.png', height: 54, errorBuilder: (_, __, ___) => Icon(Icons.pets, size: 40, color: gold)),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('أهلاً ${widget.me['full_name'] ?? 'بطل'}! 🔥 سلسلة ${widget.me['streak'] ?? 1} يوم', style: TextStyle(color: gold, fontWeight: FontWeight.bold)),
+                    const Text('حمّل ملازمك الآن واقرأها أوفلاين داخل القارئ التفاعلي 3D!', style: TextStyle(fontSize: 12, color: Colors.white70)),
+                  ],
+                ),
+              ),
+              Column(
+                children: [
+                  Text('${widget.me['points'] ?? 0}', style: TextStyle(color: gold, fontWeight: FontWeight.bold, fontSize: 16)),
+                  const Text('نقطة XP', style: TextStyle(fontSize: 10, color: Colors.white54)),
+                ],
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+        // اختيار الجامعة
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: _yemenUnis.map((u) {
+              final sel = u == _selectedUni;
+              return Padding(
+                padding: const EdgeInsets.only(left: 8),
+                child: ChoiceChip(
+                  label: Text(u),
+                  selected: sel,
+                  selectedColor: gold,
+                  labelStyle: TextStyle(color: sel ? Colors.black : Colors.white, fontWeight: FontWeight.bold),
+                  onSelected: (_) {
+                    SoundFX.tap();
+                    setState(() => _selectedUni = u);
+                  },
+                ),
+              );
+            }).toList(),
+          ),
+        ),
+        const SizedBox(height: 12),
+        // التخصصات
+        ...universitiesData.expand((u) => u.majors).map((m) {
+          return Card(
+            margin: const EdgeInsets.only(bottom: 10),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            child: ListTile(
+              leading: CircleAvatar(backgroundColor: gold.withOpacity(0.2), child: Icon(Icons.menu_book, color: gold)),
+              title: Text(m.name, style: const TextStyle(fontWeight: FontWeight.bold)),
+              subtitle: Text('$_selectedUni • ${m.college}'),
+              trailing: const Icon(Icons.arrow_forward_ios, size: 16),
+              onTap: () {
+                SoundFX.tap();
+                Navigator.push(context, MaterialPageRoute(builder: (_) => BooksListScreen(university: _selectedUni, specialty: m.name)));
+              },
+            ),
+          );
+        }),
       ],
     );
   }
 }
 
-// شاشة الملازم والكتب (تحميل يدوي عند الطلب + قارئ 3D PageFlip)
 class BooksListScreen extends StatefulWidget {
   final String university;
   final String specialty;
   const BooksListScreen({super.key, required this.university, required this.specialty});
+
   @override
   State<BooksListScreen> createState() => _BooksListScreenState();
 }
 
 class _BooksListScreenState extends State<BooksListScreen> {
   List<dynamic> _books = [];
-  Set<String> _downloaded = {};
   bool _loading = true;
+  final Map<int, double> _progress = {};
+  final Set<int> _downloadedIds = {};
 
   @override
   void initState() {
     super.initState();
-    _fetchBooks();
+    _loadBooks();
   }
 
-  Future<void> _fetchBooks() async {
-    final p = await SharedPreferences.getInstance();
-    _downloaded = (p.getStringList('dl_books') ?? []).toSet();
+  Future<void> _loadBooks() async {
     try {
-      final res = await http.get(
-        Uri.parse('${SecureVault.sbUrl}/rest/v1/books?university=eq.${Uri.encodeComponent(widget.university)}&specialty=eq.${Uri.encodeComponent(widget.specialty)}'),
-        headers: {'apikey': SecureVault.sbKey, 'Authorization': 'Bearer ${SecureVault.sbKey}'},
-      );
-      if (res.statusCode == 200) _books = jsonDecode(res.body);
-    } catch (_) {}
-    if (mounted) setState(() => _loading = false);
+      final url = '${SecureVault.sbUrl}/rest/v1/books?university=eq.${Uri.encodeComponent(widget.university)}&specialty=eq.${Uri.encodeComponent(widget.specialty)}&order=id.desc';
+      final res = await http.get(Uri.parse(url), headers: SecureVault.headers);
+      if (res.statusCode == 200) {
+        final list = jsonDecode(res.body) as List;
+        final dir = await getApplicationDocumentsDirectory();
+        for (var b in list) {
+          final f = File('${dir.path}/book_${b['id']}.pdf');
+          if (await f.exists()) _downloadedIds.add(b['id']);
+        }
+        setState(() {
+          _books = list;
+          _loading = false;
+        });
+      }
+    } catch (_) {
+      setState(() => _loading = false);
+    }
   }
 
-  Future<void> _downloadBook(String id) async {
-    SoundFX.play('download');
-    final p = await SharedPreferences.getInstance();
-    setState(() => _downloaded.add(id));
-    await p.setStringList('dl_books', _downloaded.toList());
-    SoundFX.play('success');
+  Future<void> _downloadInsideApp(Map<String, dynamic> book) async {
+    final id = book['id'] as int;
+    final url = (book['file_url'] ?? '').toString();
+    if (url.isEmpty) return;
+
+    SoundFX.tap();
+    setState(() => _progress[id] = 0.05);
+
+    try {
+      final req = http.Request('GET', Uri.parse(url));
+      final resp = await req.send();
+      final total = resp.contentLength ?? 1024 * 1024;
+      int received = 0;
+      final List<int> bytes = [];
+
+      await for (final chunk in resp.stream) {
+        bytes.addAll(chunk);
+        received += chunk.length;
+        if (mounted) {
+          setState(() => _progress[id] = (received / total).clamp(0.05, 0.99));
+        }
+      }
+
+      final dir = await getApplicationDocumentsDirectory();
+      final file = File('${dir.path}/book_$id.pdf');
+      await file.writeAsBytes(bytes);
+
+      SoundFX.success();
+      if (mounted) {
+        setState(() {
+          _progress.remove(id);
+          _downloadedIds.add(id);
+        });
+      }
+    } catch (e) {
+      setState(() => _progress.remove(id));
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('فشل التحميل: $e')));
+      }
+    }
+  }
+
+  Future<void> _openInternalReader(Map<String, dynamic> book) async {
+    final dir = await getApplicationDocumentsDirectory();
+    final file = File('${dir.path}/book_${book['id']}.pdf');
+    if (await file.exists() && mounted) {
+      SoundFX.tap();
+      Navigator.push(context, MaterialPageRoute(builder: (_) => InternalPdf3DReader(title: book['title'] ?? 'ملزمة', file: file)));
+    }
   }
 
   @override
   Widget build(BuildContext context) {
+    final gold = Theme.of(context).primaryColor;
     return Scaffold(
-      appBar: AppBar(backgroundColor: const Color(0xFF0B101D), title: Text('${widget.university} • ${widget.specialty}', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold))),
+      appBar: AppBar(title: Text(widget.specialty)),
       body: _loading
-          ? const Center(child: CircularProgressIndicator(color: Color(0xFFF59E0B)))
-          : ListView(
-              padding: const EdgeInsets.all(16),
-              children: [
-                // ملزمة تفاعلية مدمجة للتجربة الفورية
-                GlassCard(
-                  child: ListTile(
-                    leading: const Icon(Icons.auto_stories_rounded, color: Color(0xFFF59E0B), size: 32),
-                    title: Text('الملزمة التأسيسية الشاملة (${widget.specialty})', style: const TextStyle(fontWeight: FontWeight.bold)),
-                    subtitle: const Text('متاحة للقراءة بتقنية تقليب الصفحات 3D'),
-                    trailing: ElevatedButton(
-                      style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFF59E0B), foregroundColor: Colors.black),
-                      onPressed: () {
-                        SoundFX.play('open');
-                        Navigator.push(context, MaterialPageRoute(builder: (_) => Directionality(textDirection: TextDirection.rtl, child: Book3DReader(title: widget.specialty))));
-                      },
-                      child: const Text('قراءة 3D', style: TextStyle(fontWeight: FontWeight.bold)),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                ..._books.map((b) {
-                  final id = b['id'].toString();
-                  final isDl = _downloaded.contains(id);
-                  return Padding(
-                    padding: const EdgeInsets.only(bottom: 12),
-                    child: GlassCard(
-                      child: ListTile(
-                        leading: Icon(isDl ? Icons.check_circle_rounded : Icons.cloud_download_rounded, color: isDl ? Colors.greenAccent : Colors.amber, size: 32),
-                        title: Text(b['title'] ?? '', style: const TextStyle(fontWeight: FontWeight.bold)),
-                        subtitle: Text('الحجم: ${b['file_size'] ?? '2 MB'} • ${isDl ? 'محفوظ أوفلاين' : 'اضغط للتحميل اليدوي'}'),
-                        trailing: ElevatedButton(
-                          style: ElevatedButton.styleFrom(backgroundColor: isDl ? Colors.greenAccent : const Color(0xFF38BDF8), foregroundColor: Colors.black),
-                          onPressed: () {
-                            if (!isDl) {
-                              _downloadBook(id);
-                            } else {
-                              SoundFX.play('open');
-                              launchUrl(Uri.parse(b['file_url']), mode: LaunchMode.externalApplication);
-                            }
-                          },
-                          child: Text(isDl ? 'فتح' : 'تحميل', style: const TextStyle(fontWeight: FontWeight.bold)),
+          ? const Center(child: CircularProgressIndicator())
+          : _books.isEmpty
+              ? const Center(child: Text('لا توجد ملازم منشورة في هذا التخصص بعد.'))
+              : ListView.builder(
+                  padding: const EdgeInsets.all(14),
+                  itemCount: _books.length,
+                  itemBuilder: (_, i) {
+                    final b = _books[i];
+                    final id = b['id'] as int;
+                    final isDone = _downloadedIds.contains(id);
+                    final prog = _progress[id];
+
+                    return Card(
+                      margin: const EdgeInsets.only(bottom: 12),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                      child: Padding(
+                        padding: const EdgeInsets.all(14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Icon(Icons.picture_as_pdf, color: isDone ? Colors.greenAccent : gold, size: 34),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(b['title'] ?? '', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                                      Text('الحجم: ${b['file_size'] ?? 'PDF'} • ${isDone ? 'محفوظ أوفلاين ✅' : 'متاح للتحميل'}', style: const TextStyle(fontSize: 12, color: Colors.white60)),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 12),
+                            if (prog != null)
+                              Column(
+                                children: [
+                                  LinearProgressIndicator(value: prog, color: gold),
+                                  const SizedBox(height: 4),
+                                  Text('جاري التحميل داخل التطبيق... ${(prog * 100).toInt()}%', style: const TextStyle(fontSize: 12)),
+                                ],
+                              )
+                            else
+                              SizedBox(
+                                width: double.infinity,
+                                child: ElevatedButton.icon(
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: isDone ? Colors.green : gold,
+                                    foregroundColor: isDone ? Colors.white : Colors.black,
+                                  ),
+                                  icon: Icon(isDone ? Icons.auto_stories : Icons.download),
+                                  label: Text(isDone ? 'قراءة داخل التطبيق (أوفلاين 3D) 📖' : 'تحميل داخل التطبيق ⬇️', style: const TextStyle(fontWeight: FontWeight.bold)),
+                                  onPressed: () => isDone ? _openInternalReader(b) : _downloadInsideApp(b),
+                                ),
+                              ),
+                          ],
                         ),
                       ),
-                    ),
-                  );
-                }),
-              ],
-            ),
+                    );
+                  },
+                ),
     );
   }
 }
 
-// قارئ الكتب ثلاثي الأبعاد 3D PageFlip
-class Book3DReader extends StatefulWidget {
+class InternalPdf3DReader extends StatefulWidget {
   final String title;
-  const Book3DReader({super.key, required this.title});
+  final File file;
+  const InternalPdf3DReader({super.key, required this.title, required this.file});
+
   @override
-  State<Book3DReader> createState() => _Book3DReaderState();
+  State<InternalPdf3DReader> createState() => _InternalPdf3DReaderState();
 }
 
-class _Book3DReaderState extends State<Book3DReader> {
-  final _key = GlobalKey<PageFlipWidgetState>();
+class _InternalPdf3DReaderState extends State<InternalPdf3DReader> {
+  final PdfViewerController _pdfCtrl = PdfViewerController();
+  int _page = 1;
+  int _total = 1;
+
   @override
   Widget build(BuildContext context) {
-    final pages = [
-      {'u': 'الوحدة الأولى', 't': 'ملخص قواعد اللغة الإنجليزية للقبول', 'b': '1. عند وجود نفي في البداية (Never / Seldom) نقدم الفعل المساعد على الفاعل.\n2. المبني للمجهول (Passive) يتكون من (be + V3).\n3. الصيغ السببية (Have / Get + Object + V3).'},
-      {'u': 'الوحدة الثانية', 't': 'أساسيات الحاسوب والذكاء الاصطناعي', 'b': '• التشفير غير المتماثل يعتمد على مفتاحين (عام وخاص).\n• خوارزميات التعلم الخاضع للإشراف تعتمد على بيانات مصنفة مسبقاً.'},
-      {'u': 'الوحدة الثالثة', 't': 'نصائح ذهبية لاختبار المفاضلة', 'b': 'اقرأ رأس السؤال بعناية، استبعد الخيارات المستحيلة أولاً، وراجع إجاباتك بهدوء.'},
-    ];
+    final gold = Theme.of(context).primaryColor;
     return Scaffold(
-      appBar: AppBar(backgroundColor: const Color(0xFF0B101D), title: Text(widget.title)),
-      body: PageFlipWidget(
-        key: _key,
-        backgroundColor: const Color(0xFF060913),
-        lastPage: Center(child: Text('أحسنت! أتممت مراجعة الملزمة 👑', style: GoogleFonts.almarai(color: Colors.amber, fontSize: 18, fontWeight: FontWeight.bold))),
-        children: pages.map((p) => Container(
-          margin: const EdgeInsets.all(14),
-          padding: const EdgeInsets.all(22),
-          decoration: BoxDecoration(color: const Color(0xFF131B2E), borderRadius: BorderRadius.circular(20), border: Border.all(color: Colors.amber.withOpacity(0.45))),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(p['u']!, style: const TextStyle(color: Colors.amber, fontWeight: FontWeight.bold)),
-            const SizedBox(height: 12),
-            Text(p['t']!, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: Colors.white)),
-            const Divider(color: Colors.white12, height: 28),
-            Text(p['b']!, style: const TextStyle(fontSize: 16, height: 1.8, color: Colors.white70)),
-          ]),
-        )).toList(),
+      appBar: AppBar(
+        title: Text(widget.title, style: const TextStyle(fontSize: 15)),
+        actions: [
+          Center(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: Text('$_page / $_total', style: TextStyle(color: gold, fontWeight: FontWeight.bold)))),
+        ],
+      ),
+      body: SfPdfViewer.file(
+        widget.file,
+        controller: _pdfCtrl,
+        pageLayoutMode: PdfPageLayoutMode.single,
+        scrollDirection: PdfScrollDirection.horizontal,
+        onDocumentLoaded: (d) => setState(() => _total = d.document.pages.count),
+        onPageChanged: (d) {
+          SoundFX.tap();
+          setState(() => _page = d.newPageNumber);
+        },
       ),
     );
   }
 }
 
-// تبويب الاختبارات والمنافسة (مع ظهور القط لولي للتشجيع)
-class QuizTab extends StatefulWidget {
-  final Map<String, dynamic> student;
-  final String compSpecialty;
-  const QuizTab({super.key, required this.student, required this.compSpecialty});
+// ==================== 2. تبويب الاختبارات التفاعلية مع المعلم لولي ====================
+class ExamsTab extends StatefulWidget {
+  final Map<String, dynamic> me;
+  final VoidCallback onRefresh;
+  const ExamsTab({super.key, required this.me, required this.onRefresh});
+
   @override
-  State<QuizTab> createState() => _QuizTabState();
+  State<ExamsTab> createState() => _ExamsTabState();
 }
 
-class _QuizTabState extends State<QuizTab> {
-  List<dynamic> _qs = [
-    {'question_text': 'عند بدء الجملة بـ Never فإن الصيغة الصحيحة هي:', 'options': ['Never I have seen', 'Never have I seen', 'Never I saw'], 'correct_index': 1},
-    {'question_text': 'التشفير غير المتماثل يعتمد على مفتاحين (عام وخاص):', 'options': ['صح', 'خطأ'], 'correct_index': 0},
-  ];
-  int _idx = 0;
-  int _score = 0;
-  String _loliMsg = 'أنا معك! ركّز في السؤال واختر الإجابة الصحيحة 🐾';
+class _ExamsTabState extends State<ExamsTab> {
+  List<dynamic> _questions = [];
+  int _qIdx = 0;
+  int? _picked;
+  String _loliFeedback = 'اختر الإجابة الصحيحة وسأشجعك!';
+  bool _loading = true;
 
   @override
   void initState() {
@@ -806,230 +927,203 @@ class _QuizTabState extends State<QuizTab> {
 
   Future<void> _loadQuestions() async {
     try {
-      final res = await http.get(
-        Uri.parse('${SecureVault.sbUrl}/rest/v1/questions?select=*'),
-        headers: {'apikey': SecureVault.sbKey, 'Authorization': 'Bearer ${SecureVault.sbKey}'},
-      );
-      if (res.statusCode == 200) {
-        final list = jsonDecode(res.body) as List;
-        if (list.isNotEmpty && mounted) setState(() => _qs = list);
+      final res = await http.get(Uri.parse('${SecureVault.sbUrl}/rest/v1/questions?select=*&order=id.desc&limit=50'), headers: SecureVault.headers);
+      if (res.statusCode == 200 && mounted) {
+        setState(() {
+          _questions = jsonDecode(res.body) as List;
+          _loading = false;
+        });
       }
-    } catch (_) {}
+    } catch (_) {
+      if (mounted) setState(() => _loading = false);
+    }
   }
 
-  Future<void> _answer(int optIdx) async {
-    final correct = _qs[_idx]['correct_index'] == optIdx;
-    if (correct) {
-      SoundFX.play('success');
-      _score += 10;
-      _loliMsg = 'ممتاز يا بطل! إجابة صحيحة +10 نقاط 👑✨';
-      final p = await SharedPreferences.getInstance();
-      final total = (p.getInt('points') ?? 0) + 10;
-      await p.setInt('points', total);
-      try {
-        await http.patch(
-          Uri.parse('${SecureVault.sbUrl}/rest/v1/students?username=eq.${widget.student['username']}'),
-          headers: {'apikey': SecureVault.sbKey, 'Authorization': 'Bearer ${SecureVault.sbKey}', 'Content-Type': 'application/json'},
-          body: jsonEncode({'points': total}),
-        );
-      } catch (_) {}
-    } else {
-      SoundFX.play('error');
-      _loliMsg = 'لا بأس، ركز في السؤال القادم وستعوضها 💪';
-    }
+  Future<void> _answer(int i) async {
+    if (_picked != null) return;
+    final q = _questions[_qIdx];
+    final correct = q['correct_index'] ?? 0;
+    final isRight = i == correct;
+
     setState(() {
-      if (_idx + 1 < _qs.length) {
-        _idx++;
-      } else {
-        _idx = 0;
-      }
+      _picked = i;
+      _loliFeedback = isRight
+          ? '🎉 مبدع يا بطل! إجابة صحيحة 100%!'
+          : '💡 لا بأس! الإجابة الصحيحة هي رقم ${correct + 1}، ركّز في السؤال القادم!';
     });
+
+    if (isRight) {
+      SoundFX.success();
+      final mult = (widget.me['is_vip'] == true) ? 2 : 1;
+      final newPts = (widget.me['points'] ?? 0) + (10 * mult);
+      final u = widget.me['username'];
+      if (u != null) {
+        await http.patch(Uri.parse('${SecureVault.sbUrl}/rest/v1/students?username=eq.$u'), headers: SecureVault.headers, body: jsonEncode({'points': newPts}));
+        widget.onRefresh();
+      }
+    } else {
+      SoundFX.alert();
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final q = _qs[_idx];
-    final opts = List<String>.from(q['options']);
-    return ListView(
+    final gold = Theme.of(context).primaryColor;
+    if (_loading) return const Center(child: CircularProgressIndicator());
+    if (_questions.isEmpty) {
+      return const Center(child: Text('لا توجد أسئلة منشورة بعد. أضف أسئلة من بوت الإدارة!'));
+    }
+
+    final q = _questions[_qIdx % _questions.length];
+    final opts = (q['options'] as List?) ?? [];
+
+    return Padding(
       padding: const EdgeInsets.all(16),
-      children: [
-        GlassCard(
-          padding: const EdgeInsets.all(12),
-          child: Row(children: [
-            const Loli3DAvatar(size: 64, glow: true),
-            const SizedBox(width: 12),
-            Expanded(child: Text(_loliMsg, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5))),
-            Chip(label: Text('نقاطك: $_score', style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.black)), backgroundColor: Colors.amber),
-          ]),
-        ),
-        const SizedBox(height: 16),
-        GlassCard(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('سؤال ${_idx + 1} من ${_qs.length}', style: const TextStyle(color: Colors.amber, fontWeight: FontWeight.bold)),
-            const SizedBox(height: 12),
-            Text(q['question_text'], style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, height: 1.5)),
-            const SizedBox(height: 18),
-            ...List.generate(opts.length, (i) => Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: SizedBox(
-                width: double.infinity,
-                child: OutlinedButton(
-                  style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.all(16),
-                    side: const BorderSide(color: Color(0x66F59E0B)),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                  ),
-                  onPressed: () => _answer(i),
-                  child: Text(opts[i], style: const TextStyle(fontSize: 15, color: Colors.white, fontWeight: FontWeight.bold)),
-                ),
+      child: Column(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(color: Theme.of(context).cardColor, borderRadius: BorderRadius.circular(14), border: Border.all(color: gold.withOpacity(0.5))),
+            child: Row(
+              children: [
+                Image.asset('assets/images/loli_cat.png', height: 50, errorBuilder: (_, __, ___) => Icon(Icons.pets, color: gold)),
+                const SizedBox(width: 10),
+                Expanded(child: Text(_loliFeedback, style: TextStyle(color: gold, fontWeight: FontWeight.bold))),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          Align(alignment: Alignment.centerRight, child: Text('المسار: ${q['university']} • ${q['specialty']}', style: const TextStyle(color: Colors.white60, fontSize: 12))),
+          const SizedBox(height: 8),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(color: Theme.of(context).cardColor, borderRadius: BorderRadius.circular(16)),
+            child: Text(q['question_text'] ?? '', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+          ),
+          const SizedBox(height: 14),
+          ...List.generate(opts.length, (i) {
+            Color bg = Theme.of(context).cardColor;
+            if (_picked != null) {
+              if (i == (q['correct_index'] ?? 0)) {
+                bg = Colors.green.shade700;
+              } else if (i == _picked) {
+                bg = Colors.red.shade700;
+              }
+            }
+            return Container(
+              margin: const EdgeInsets.only(bottom: 10),
+              width: double.infinity,
+              child: ElevatedButton(
+                style: ElevatedButton.styleFrom(backgroundColor: bg, padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 16), alignment: Alignment.centerRight),
+                onPressed: () => _answer(i),
+                child: Text('${i + 1}. ${opts[i]}', style: const TextStyle(fontSize: 15, color: Colors.white)),
               ),
-            )),
-          ]),
-        ),
-      ],
+            );
+          }),
+          const Spacer(),
+          if (_picked != null)
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton(
+                style: ElevatedButton.styleFrom(backgroundColor: gold, foregroundColor: Colors.black),
+                onPressed: () => setState(() {
+                  _qIdx++;
+                  _picked = null;
+                  _loliFeedback = 'هيا للسؤال التالي! أنت قدّها 💪';
+                }),
+                child: const Text('السؤال التالي ➡️', style: TextStyle(fontWeight: FontWeight.bold)),
+              ),
+            ),
+        ],
+      ),
     );
   }
 }
 
-// تبويب الدردشة وسؤال المناقشة العام (تتوقف عند إيقافها من البوت)
-class DiscussionTab extends StatefulWidget {
-  final Map<String, dynamic> student;
-  final bool chatEnabled;
-  const DiscussionTab({super.key, required this.student, required this.chatEnabled});
+// ==================== 3. تبويب المجتمع والدردشة (Telegram Style + البروفايل العام) ====================
+class ChatTab extends StatefulWidget {
+  final Map<String, dynamic> me;
+  final Map<String, dynamic> cfg;
+  const ChatTab({super.key, required this.me, required this.cfg});
+
   @override
-  State<DiscussionTab> createState() => _DiscussionTabState();
+  State<ChatTab> createState() => _ChatTabState();
 }
 
-class _DiscussionTabState extends State<DiscussionTab> {
-  final _msgCtrl = TextEditingController();
+class _ChatTabState extends State<ChatTab> {
   List<dynamic> _msgs = [];
+  int _limit = 20;
+  Timer? _timer;
+  final _msgCtrl = TextEditingController();
+  Map<String, dynamic>? _replyTo;
+  Map<String, dynamic>? _editingMsg;
+  String _imgUrl = '';
 
   @override
   void initState() {
     super.initState();
-    _loadChat();
+    _fetchMsgs();
+    _timer = Timer.periodic(const Duration(seconds: 5), (_) => _fetchMsgs());
   }
 
-  Future<void> _loadChat() async {
+  Future<void> _fetchMsgs() async {
     try {
       final res = await http.get(
-        Uri.parse('${SecureVault.sbUrl}/rest/v1/discussions?order=created_at.desc&limit=40'),
-        headers: {'apikey': SecureVault.sbKey, 'Authorization': 'Bearer ${SecureVault.sbKey}'},
+        Uri.parse('${SecureVault.sbUrl}/rest/v1/discussions?select=*&order=id.desc&limit=$_limit'),
+        headers: SecureVault.headers,
       );
-      if (res.statusCode == 200 && mounted) setState(() => _msgs = jsonDecode(res.body));
+      if (res.statusCode == 200 && mounted) {
+        setState(() => _msgs = (jsonDecode(res.body) as List).reversed.toList());
+      }
     } catch (_) {}
   }
 
   Future<void> _send() async {
     final txt = _msgCtrl.text.trim();
-    if (txt.isEmpty || !widget.chatEnabled) return;
-    SoundFX.play('pop');
-    _msgCtrl.clear();
-    try {
+    if (txt.isEmpty && _imgUrl.isEmpty) return;
+    SoundFX.tap();
+
+    if (_editingMsg != null) {
+      await http.patch(
+        Uri.parse('${SecureVault.sbUrl}/rest/v1/discussions?id=eq.${_editingMsg!['id']}'),
+        headers: SecureVault.headers,
+        body: jsonEncode({'message': txt, 'is_edited': true}),
+      );
+      _editingMsg = null;
+    } else {
       await http.post(
         Uri.parse('${SecureVault.sbUrl}/rest/v1/discussions'),
-        headers: {'apikey': SecureVault.sbKey, 'Authorization': 'Bearer ${SecureVault.sbKey}', 'Content-Type': 'application/json'},
+        headers: SecureVault.headers,
         body: jsonEncode({
-          'username': widget.student['username'],
-          'full_name': widget.student['full_name'],
-          'is_vip': widget.student['is_vip'] == true,
+          'username': widget.me['username'] ?? 'student',
+          'full_name': widget.me['full_name'] ?? 'طالب',
+          'is_vip': widget.me['is_vip'] == true,
           'message': txt,
-          'is_admin_topic': false,
+          'reply_to_name': _replyTo?['full_name'] ?? '',
+          'reply_to_text': _replyTo?['message'] ?? '',
+          'image_url': _imgUrl,
         }),
       );
-      _loadChat();
-    } catch (_) {}
-  }
+    }
 
-  @override
-  Widget build(BuildContext context) {
-    final topics = _msgs.where((m) => m['is_admin_topic'] == true).toList();
-    return Column(children: [
-      if (topics.isNotEmpty)
-        Container(
-          width: double.infinity,
-          margin: const EdgeInsets.all(12),
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(color: const Color(0x2238BDF8), borderRadius: BorderRadius.circular(16), border: Border.all(color: const Color(0xFF38BDF8))),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Text('📌 سؤال المناقشة المثبّت من المطور:', style: TextStyle(color: Color(0xFF38BDF8), fontWeight: FontWeight.bold, fontSize: 12)),
-            const SizedBox(height: 4),
-            Text(topics.first['message'], style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14.5)),
-          ]),
-        ),
-      Expanded(
-        child: ListView.builder(
-          reverse: true,
-          padding: const EdgeInsets.symmetric(horizontal: 14),
-          itemCount: _msgs.length,
-          itemBuilder: (_, i) {
-            final m = _msgs[i];
-            final vip = m['is_vip'] == true;
-            return Card(
-              color: const Color(0xFF131B2E),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-              child: ListTile(
-                title: Row(children: [
-                  Text(m['full_name'] ?? '', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5, color: Colors.amber)),
-                  const SizedBox(width: 6),
-                  if (vip) Image.asset('assets/images/vip_badge.png', width: 18, height: 18, errorBuilder: (_, __, ___) => const Icon(Icons.verified, color: Colors.amber, size: 16)),
-                ]),
-                subtitle: Text(m['message'] ?? '', style: const TextStyle(color: Colors.white, fontSize: 14)),
-              ),
-            );
-          },
-        ),
-      ),
-      Container(
-        padding: const EdgeInsets.all(10),
-        color: const Color(0xFF0B101D),
-        child: widget.chatEnabled
-            ? Row(children: [
-                Expanded(
-                  child: TextField(
-                    controller: _msgCtrl,
-                    decoration: InputDecoration(
-                      hintText: 'اكتب مشاركتك في النقاش...',
-                      filled: true,
-                      fillColor: const Color(0xFF131B2E),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(20), borderSide: BorderSide.none),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                CircleAvatar(
-                  backgroundColor: const Color(0xFFF59E0B),
-                  child: IconButton(icon: const Icon(Icons.send_rounded, color: Colors.black), onPressed: _send),
-                ),
-              ])
-            : const Padding(
-                padding: EdgeInsets.all(10),
-                child: Text('🤐 تم إيقاف الدردشة مؤقتاً بأمر من المطور (@vv_g_l)', style: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.bold)),
-              ),
-      ),
-    ]);
-  }
-}
-
-// ركن استراحة لولي (5 دقائق راحة + تسلية وتدليل القط لولي)
-class LoliPlayroomTab extends StatefulWidget {
-  const LoliPlayroomTab({super.key});
-  @override
-  State<LoliPlayroomTab> createState() => _LoliPlayroomTabState();
-}
-
-class _LoliPlayroomTabState extends State<LoliPlayroomTab> {
-  int _happiness = 80;
-  int _secondsLeft = 300; // 5 دقائق راحة
-  Timer? _timer;
-  String _reaction = 'مياو! أنا لولي اللطيف 🥹 اضغط على الأزرار بالأسفل لتلعب معي!';
-
-  @override
-  void initState() {
-    super.initState();
-    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (_secondsLeft > 0 && mounted) setState(() => _secondsLeft--);
+    _msgCtrl.clear();
+    setState(() {
+      _replyTo = null;
+      _imgUrl = '';
     });
+    _fetchMsgs();
+  }
+
+  Future<void> _deleteMsg(int id) async {
+    await http.delete(Uri.parse('${SecureVault.sbUrl}/rest/v1/discussions?id=eq.$id'), headers: SecureVault.headers);
+    _fetchMsgs();
+  }
+
+  void _openPublicProfile(String username) {
+    if (username.isEmpty || username == 'admin') return;
+    SoundFX.tap();
+    Navigator.push(context, MaterialPageRoute(builder: (_) => PublicProfileScreen(targetUsername: username, me: widget.me)));
   }
 
   @override
@@ -1038,200 +1132,805 @@ class _LoliPlayroomTabState extends State<LoliPlayroomTab> {
     super.dispose();
   }
 
-  void _interact(String msg, int boost) {
-    SoundFX.play('pop');
-    setState(() {
-      _happiness = (_happiness + boost).clamp(0, 100);
-      _reaction = msg;
-    });
-  }
-
   @override
   Widget build(BuildContext context) {
-    final mins = (_secondsLeft ~/ 60).toString().padLeft(2, '0');
-    final secs = (_secondsLeft % 60).toString().padLeft(2, '0');
-    return Padding(
-      padding: const EdgeInsets.all(18),
-      child: Column(children: [
-        GlassCard(
-          child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-            Text('⏳ مؤقت الراحة: $mins:$secs', style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.amber, fontSize: 15)),
-            Text('❤️ سعادة لولي: $_happiness%', style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.pinkAccent, fontSize: 15)),
-          ]),
-        ),
-        const Spacer(),
-        Loli3DAvatar(
-          size: 185,
-          glow: true,
-          onTap: () => _interact('مياووو! أحب عندما تداعبني 😻✨', 5),
-        ),
-        const SizedBox(height: 18),
-        GlassCard(
-          child: Text(_reaction, textAlign: TextAlign.center, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, height: 1.5)),
-        ),
-        const Spacer(),
-        Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
-          ElevatedButton.icon(
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.amber, foregroundColor: Colors.black),
-            onPressed: () => _interact('يم يم! الحليب الدافئ لذيذ جداً 🥛🐱', 8),
-            icon: const Icon(Icons.local_cafe_rounded),
-            label: const Text('إطعام', style: TextStyle(fontWeight: FontWeight.bold)),
+    final gold = Theme.of(context).primaryColor;
+    final chatOpen = widget.cfg['chat_enabled'] != false;
+    final pinned = _msgs.where((m) => m['is_admin_topic'] == true).toList();
+    final normal = _msgs.where((m) => m['is_admin_topic'] != true).toList();
+
+    return Column(
+      children: [
+        if (pinned.isNotEmpty)
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(10),
+            color: gold.withOpacity(0.2),
+            child: Row(
+              children: [
+                Icon(Icons.push_pin, color: gold, size: 18),
+                const SizedBox(width: 6),
+                Expanded(child: Text('موضوع مثبت: ${pinned.last['message']}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13))),
+              ],
+            ),
           ),
-          ElevatedButton.icon(
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.pinkAccent, foregroundColor: Colors.white),
-            onPressed: () => _interact('هيهي! دغدغة لطيفة 🐾💕', 6),
-            icon: const Icon(Icons.favorite_rounded),
-            label: const Text('تدليل', style: TextStyle(fontWeight: FontWeight.bold)),
+        if (_msgs.length >= _limit)
+          TextButton(
+            onPressed: () {
+              setState(() => _limit += 20);
+              _fetchMsgs();
+            },
+            child: const Text('⬆️ تحميل 20 رسالة أقدم'),
           ),
-          ElevatedButton.icon(
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.lightBlueAccent, foregroundColor: Colors.black),
-            onPressed: () => _interact('تاجي الذهبي يلمع بفضلك 👑✨', 10),
-            icon: const Icon(Icons.auto_awesome_rounded),
-            label: const Text('تلميع التاج', style: TextStyle(fontWeight: FontWeight.bold)),
+        Expanded(
+          child: ListView.builder(
+            padding: const EdgeInsets.all(12),
+            itemCount: normal.length,
+            itemBuilder: (_, i) {
+              final m = normal[i];
+              final isMe = m['username'] == widget.me['username'];
+              final isVip = m['is_vip'] == true;
+
+              return GestureDetector(
+                onLongPress: () {
+                  showModalBottomSheet(
+                    context: context,
+                    builder: (_) => Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        ListTile(
+                          leading: const Icon(Icons.reply),
+                          title: const Text('رد على الرسالة'),
+                          onTap: () {
+                            Navigator.pop(context);
+                            setState(() => _replyTo = m);
+                          },
+                        ),
+                        if (isMe) ...[
+                          ListTile(
+                            leading: const Icon(Icons.edit),
+                            title: const Text('تعديل الرسالة'),
+                            onTap: () {
+                              Navigator.pop(context);
+                              setState(() {
+                                _editingMsg = m;
+                                _msgCtrl.text = m['message'] ?? '';
+                              });
+                            },
+                          ),
+                          ListTile(
+                            leading: const Icon(Icons.delete, color: Colors.redAccent),
+                            title: const Text('حذف الرسالة نهائياً'),
+                            onTap: () {
+                              Navigator.pop(context);
+                              _deleteMsg(m['id']);
+                            },
+                          ),
+                        ],
+                      ],
+                    ),
+                  );
+                },
+                child: Container(
+                  margin: const EdgeInsets.only(bottom: 10),
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: isVip ? gold.withOpacity(0.14) : Theme.of(context).cardColor,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: isVip ? gold : Colors.white12),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      InkWell(
+                        onTap: () => _openPublicProfile(m['username'] ?? ''),
+                        child: Row(
+                          children: [
+                            CircleAvatar(radius: 14, backgroundColor: gold, child: Text((m['full_name'] ?? 'ط')[0], style: const TextStyle(color: Colors.black, fontWeight: FontWeight.bold))),
+                            const SizedBox(width: 8),
+                            Text(m['full_name'] ?? '', style: TextStyle(fontWeight: FontWeight.bold, color: isVip ? gold : Colors.white)),
+                            if (isVip) const Text(' 👑', style: TextStyle(fontSize: 12)),
+                            const Spacer(),
+                            if (m['is_edited'] == true) const Text('معدّلة ', style: TextStyle(fontSize: 10, color: Colors.white54)),
+                          ],
+                        ),
+                      ),
+                      if ((m['reply_to_text'] ?? '').toString().isNotEmpty)
+                        Container(
+                          margin: const EdgeInsets.only(top: 6),
+                          padding: const EdgeInsets.all(6),
+                          decoration: BoxDecoration(color: Colors.black26, borderRadius: BorderRadius.circular(8), border: Border(right: BorderSide(color: gold, width: 3))),
+                          child: Text('${m['reply_to_name']}: ${m['reply_to_text']}', style: const TextStyle(fontSize: 11, color: Colors.white70)),
+                        ),
+                      const SizedBox(height: 6),
+                      if ((m['image_url'] ?? '').toString().isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 6),
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(10),
+                            child: Image.network(m['image_url'], height: 150, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox()),
+                          ),
+                        ),
+                      Text(m['message'] ?? '', style: const TextStyle(fontSize: 14)),
+                    ],
+                  ),
+                ),
+              );
+            },
           ),
-        ]),
-        const SizedBox(height: 12),
-      ]),
+        ),
+        if (_replyTo != null || _editingMsg != null)
+          Container(
+            color: Colors.black45,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            child: Row(
+              children: [
+                Expanded(child: Text(_editingMsg != null ? '✏️ تعديل الرسالة...' : '↩️ رد على: ${_replyTo!['full_name']}')),
+                IconButton(icon: const Icon(Icons.close, size: 18), onPressed: () => setState(() {
+                  _replyTo = null;
+                  _editingMsg = null;
+                })),
+              ],
+            ),
+          ),
+        if (!chatOpen)
+          const Padding(padding: EdgeInsets.all(12), child: Text('🤐 الدردشة مغلقة حالياً من قبل الإدارة.'))
+        else
+          Padding(
+            padding: const EdgeInsets.all(8),
+            child: Row(
+              children: [
+                IconButton(
+                  icon: Icon(Icons.image, color: gold),
+                  onPressed: () {
+                    final uCtrl = TextEditingController();
+                    showDialog(
+                      context: context,
+                      builder: (_) => AlertDialog(
+                        title: const Text('إرسال صورة عبر رابط مباشر'),
+                        content: TextField(controller: uCtrl, decoration: const InputDecoration(hintText: 'https://...')),
+                        actions: [
+                          TextButton(onPressed: () {
+                            setState(() => _imgUrl = uCtrl.text.trim());
+                            Navigator.pop(context);
+                          }, child: const Text('إرفاق')),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+                Expanded(child: TextField(controller: _msgCtrl, decoration: const InputDecoration(hintText: 'اكتب رسالتك للطلاب...', border: OutlineInputBorder()))),
+                const SizedBox(width: 6),
+                IconButton(icon: Icon(Icons.send, color: gold), onPressed: _send),
+              ],
+            ),
+          ),
+      ],
     );
   }
 }
 
-// تبويب الملف الشخصي، الإعدادات، تفعيل VIP، ومراسلة المطور @vv_g_l
-class ProfileSettingsTab extends StatefulWidget {
-  final Map<String, dynamic> student;
+// ==================== البروفايل العام التفاعلي (Instagram Style + خصوصية المتابعين) ====================
+class PublicProfileScreen extends StatefulWidget {
+  final String targetUsername;
+  final Map<String, dynamic> me;
+  const PublicProfileScreen({super.key, required this.targetUsername, required this.me});
+
+  @override
+  State<PublicProfileScreen> createState() => _PublicProfileScreenState();
+}
+
+class _PublicProfileScreenState extends State<PublicProfileScreen> {
+  Map<String, dynamic>? _user;
+  bool _isFollowing = false;
+  bool _isLiked = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final uRes = await http.get(Uri.parse('${SecureVault.sbUrl}/rest/v1/students?username=eq.${widget.targetUsername}'), headers: SecureVault.headers);
+    if (uRes.statusCode == 200) {
+      final list = jsonDecode(uRes.body) as List;
+      if (list.isNotEmpty) setState(() => _user = list.first);
+    }
+    final myU = widget.me['username'];
+    final rRes = await http.get(Uri.parse('${SecureVault.sbUrl}/rest/v1/user_relations?follower_username=eq.$myU&target_username=eq.${widget.targetUsername}'), headers: SecureVault.headers);
+    if (rRes.statusCode == 200) {
+      final rels = jsonDecode(rRes.body) as List;
+      setState(() {
+        _isFollowing = rels.any((r) => r['rel_type'] == 'follow');
+        _isLiked = rels.any((r) => r['rel_type'] == 'like');
+      });
+    }
+  }
+
+  Future<void> _toggleRel(String type) async {
+    if (_user == null) return;
+    SoundFX.success();
+    final myU = widget.me['username'];
+    final active = type == 'follow' ? _isFollowing : _isLiked;
+    final col = type == 'follow' ? 'followers_count' : 'likes_count';
+    int count = (_user![col] ?? 0) as int;
+
+    if (active) {
+      await http.delete(Uri.parse('${SecureVault.sbUrl}/rest/v1/user_relations?follower_username=eq.$myU&target_username=eq.${widget.targetUsername}&rel_type=eq.$type'), headers: SecureVault.headers);
+      count = max(0, count - 1);
+    } else {
+      await http.post(Uri.parse('${SecureVault.sbUrl}/rest/v1/user_relations'), headers: SecureVault.headers, body: jsonEncode({'follower_username': myU, 'target_username': widget.targetUsername, 'rel_type': type}));
+      count += 1;
+      await http.post(Uri.parse('${SecureVault.sbUrl}/rest/v1/user_notifications'), headers: SecureVault.headers, body: jsonEncode({
+        'target_username': widget.targetUsername,
+        'sender_name': widget.me['full_name'] ?? myU,
+        'title': type == 'follow' ? '👥 متابع جديد!' : '❤️ إعجاب جديد بملفك!',
+        'body': '${widget.me['full_name']} قام بـ ${type == 'follow' ? 'متابعتك' : 'الإعجاب بملفك الشخصي'}.',
+      }));
+    }
+
+    await http.patch(Uri.parse('${SecureVault.sbUrl}/rest/v1/students?username=eq.${widget.targetUsername}'), headers: SecureVault.headers, body: jsonEncode({col: count}));
+    _load();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final gold = Theme.of(context).primaryColor;
+    if (_user == null) return const Scaffold(body: Center(child: CircularProgressIndicator()));
+
+    final isVip = _user!['is_vip'] == true;
+    final vipGradients = [
+      [const Color(0xFFB8860B), const Color(0xFF1A1A2E)],
+      [const Color(0xFF00B4DB), const Color(0xFF0083B0)],
+      [const Color(0xFF8E2DE2), const Color(0xFF4A00E0)],
+      [const Color(0xFF11998E), const Color(0xFF38EF7D)],
+    ];
+    final grad = isVip ? vipGradients[(_user!['vip_theme'] ?? 0) % vipGradients.length] : [Theme.of(context).cardColor, Theme.of(context).scaffoldBackgroundColor];
+
+    return Scaffold(
+      appBar: AppBar(title: Text('@${_user!['username']}')),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Container(
+            padding: const EdgeInsets.all(20),
+            decoration: BoxDecoration(
+              gradient: LinearGradient(colors: grad),
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: isVip ? gold : Colors.white24, width: 2),
+            ),
+            child: Column(
+              children: [
+                CircleAvatar(radius: 40, backgroundColor: gold, child: Text((_user!['full_name'] ?? 'ط')[0], style: const TextStyle(fontSize: 32, color: Colors.black, fontWeight: FontWeight.bold))),
+                const SizedBox(height: 10),
+                Text('${_user!['full_name']} ${isVip ? (_user!['vip_status_emoji'] ?? '👑') : ''}', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+                Text(_user!['bio'] ?? '', textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70)),
+                const SizedBox(height: 16),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                  children: [
+                    _statBox('${_user!['followers_count'] ?? 0}', 'متابع (خاص)'),
+                    _statBox('${_user!['likes_count'] ?? 0}', 'إعجاب ❤️'),
+                    _statBox('${_user!['points'] ?? 0}', 'نقاط XP'),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    Expanded(
+                      child: ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(backgroundColor: _isFollowing ? Colors.white24 : gold, foregroundColor: _isFollowing ? Colors.white : Colors.black),
+                        icon: Icon(_isFollowing ? Icons.check : Icons.person_add),
+                        label: Text(_isFollowing ? 'تتابعه' : 'متابعة'),
+                        onPressed: () => _toggleRel('follow'),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(backgroundColor: _isLiked ? Colors.pink : Colors.white12),
+                        icon: const Icon(Icons.favorite),
+                        label: Text(_isLiked ? 'أعجبك' : 'إعجاب'),
+                        onPressed: () => _toggleRel('like'),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          if (_user!['show_goals'] != false)
+            Card(
+              child: ListTile(
+                leading: Icon(Icons.flag, color: gold),
+                title: const Text('الأهداف الدراسية'),
+                subtitle: Text(_user!['goals'] ?? ''),
+              ),
+            ),
+          if (_user!['show_achievements'] != false)
+            Card(
+              child: ListTile(
+                leading: Icon(Icons.emoji_events, color: gold),
+                title: const Text('الأوسمة والإنجازات'),
+                subtitle: Text((_user!['points'] ?? 0) >= 100 ? '🏅 وسام الطالب المتفوق • 🔥 وسام المثابرة' : '🌱 وسام البداية الطموحة'),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _statBox(String num, String label) => Column(
+        children: [
+          Text(num, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+          Text(label, style: const TextStyle(fontSize: 12, color: Colors.white70)),
+        ],
+      );
+}
+
+// ==================== 4. لعبة استراحة لولي التفاعلية المتطورة ====================
+class LoliGameTab extends StatefulWidget {
+  final Map<String, dynamic> me;
   final VoidCallback onRefresh;
-  const ProfileSettingsTab({super.key, required this.student, required this.onRefresh});
+  const LoliGameTab({super.key, required this.me, required this.onRefresh});
+
+  @override
+  State<LoliGameTab> createState() => _LoliGameTabState();
+}
+
+class _LoliGameTabState extends State<LoliGameTab> {
+  double _catX = 0.0;
+  double _starX = 0.3;
+  double _starY = -0.8;
+  int _sessionScore = 0;
+  int _hunger = 80;
+  int _happiness = 90;
+  bool _hasCrown = false;
+  Timer? _gameLoop;
+
+  @override
+  void initState() {
+    super.initState();
+    _gameLoop = Timer.periodic(const Duration(milliseconds: 60), (_) {
+      if (!mounted) return;
+      setState(() {
+        _starY += 0.05;
+        if (_starY >= 0.7 && (_starX - _catX).abs() < 0.35) {
+          _sessionScore += 5;
+          SoundFX.success();
+          _starY = -0.9;
+          _starX = (Random().nextDouble() * 1.6) - 0.8;
+        } else if (_starY > 1.0) {
+          _starY = -0.9;
+          _starX = (Random().nextDouble() * 1.6) - 0.8;
+        }
+      });
+    });
+  }
+
+  Future<void> _saveCoins(int delta) async {
+    final u = widget.me['username'];
+    if (u == null) return;
+    final cur = (widget.me['loli_coins'] ?? 100) as int;
+    await http.patch(Uri.parse('${SecureVault.sbUrl}/rest/v1/students?username=eq.$u'), headers: SecureVault.headers, body: jsonEncode({'loli_coins': max(0, cur + delta)}));
+    widget.onRefresh();
+  }
+
+  @override
+  void dispose() {
+    _gameLoop?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final gold = Theme.of(context).primaryColor;
+    final coins = (widget.me['loli_coins'] ?? 100) as int;
+
+    return Padding(
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text('🪙 عملات لولي: $coins', style: TextStyle(color: gold, fontWeight: FontWeight.bold, fontSize: 16)),
+              Text('🍖 الشبع: $_hunger% • 💖 السعادة: $_happiness%', style: const TextStyle(fontSize: 12)),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Expanded(
+            child: GestureDetector(
+              onHorizontalDragUpdate: (d) {
+                setState(() => _catX = (_catX + d.delta.dx / 150).clamp(-0.85, 0.85));
+              },
+              child: Container(
+                width: double.infinity,
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(colors: [Color(0xFF141E30), Color(0xFF243B55)], begin: Alignment.topCenter, end: Alignment.bottomCenter),
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(color: gold),
+                ),
+                child: Stack(
+                  children: [
+                    Positioned(top: 12, right: 12, child: Text('اسحب لولي لالتقاط النجوم! (+$_sessionScore)', style: const TextStyle(color: Colors.white70, fontSize: 12))),
+                    Align(
+                      alignment: Alignment(_starX, _starY),
+                      child: const Icon(Icons.star, color: Colors.amber, size: 36),
+                    ),
+                    Align(
+                      alignment: Alignment(_catX, 0.85),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (_hasCrown) const Text('👑', style: TextStyle(fontSize: 22)),
+                          Image.asset('assets/images/loli_cat.png', height: 75, errorBuilder: (_, __, ___) => Icon(Icons.pets, size: 50, color: gold)),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: ElevatedButton.icon(
+                  icon: const Icon(Icons.savings),
+                  label: Text('حفظ ($_sessionScore) عملة'),
+                  onPressed: _sessionScore == 0
+                      ? null
+                      : () {
+                          _saveCoins(_sessionScore);
+                          setState(() => _sessionScore = 0);
+                        },
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: ElevatedButton.icon(
+                  icon: const Icon(Icons.restaurant),
+                  label: const Text('إطعام (20 🪙)'),
+                  onPressed: coins < 20
+                      ? null
+                      : () {
+                          _saveCoins(-20);
+                          setState(() {
+                            _hunger = min(100, _hunger + 20);
+                            _happiness = min(100, _happiness + 10);
+                          });
+                        },
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: ElevatedButton.icon(
+                  icon: const Icon(Icons.workspace_premium),
+                  label: const Text('تاج ملكي (50 🪙)'),
+                  onPressed: (_hasCrown || coins < 50)
+                      ? null
+                      : () {
+                          _saveCoins(-50);
+                          setState(() => _hasCrown = true);
+                        },
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ==================== 5. تبويب الحساب والإعدادات الشاملة ومزايا VIP ====================
+class ProfileSettingsTab extends StatefulWidget {
+  final Map<String, dynamic> me;
+  final VoidCallback onRefresh;
+  const ProfileSettingsTab({super.key, required this.me, required this.onRefresh});
+
   @override
   State<ProfileSettingsTab> createState() => _ProfileSettingsTabState();
 }
 
 class _ProfileSettingsTabState extends State<ProfileSettingsTab> {
-  final _devMsgCtrl = TextEditingController();
-  final _editNameCtrl = TextEditingController();
+  final _nameCtrl = TextEditingController();
+  final _bioCtrl = TextEditingController();
+  final _goalsCtrl = TextEditingController();
 
   @override
   void initState() {
     super.initState();
-    _editNameCtrl.text = widget.student['full_name'] ?? '';
+    _nameCtrl.text = widget.me['full_name'] ?? '';
+    _bioCtrl.text = widget.me['bio'] ?? '';
+    _goalsCtrl.text = widget.me['goals'] ?? '';
   }
 
-  Future<void> _updateName() async {
-    final n = _editNameCtrl.text.trim();
-    if (n.length < 3) return;
-    SoundFX.play('success');
-    final p = await SharedPreferences.getInstance();
-    await p.setString('full_name', n);
-    try {
-      await http.patch(
-        Uri.parse('${SecureVault.sbUrl}/rest/v1/students?username=eq.${widget.student['username']}'),
-        headers: {'apikey': SecureVault.sbKey, 'Authorization': 'Bearer ${SecureVault.sbKey}', 'Content-Type': 'application/json'},
-        body: jsonEncode({'full_name': n}),
-      );
-    } catch (_) {}
+  Future<void> _saveProfile() async {
+    final u = widget.me['username'];
+    if (u == null) return;
+    SoundFX.success();
+    await http.patch(
+      Uri.parse('${SecureVault.sbUrl}/rest/v1/students?username=eq.$u'),
+      headers: SecureVault.headers,
+      body: jsonEncode({
+        'full_name': _nameCtrl.text.trim(),
+        'bio': _bioCtrl.text.trim(),
+        'goals': _goalsCtrl.text.trim(),
+      }),
+    );
     widget.onRefresh();
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('✅ تم حفظ التغييرات بنجاح!')));
   }
 
-  Future<void> _sendToDev() async {
-    final txt = _devMsgCtrl.text.trim();
-    if (txt.isEmpty) return;
-    SoundFX.play('success');
-    _devMsgCtrl.clear();
-    try {
-      await http.post(
-        Uri.parse('https://api.telegram.org/bot${SecureVault.botToken}/sendMessage'),
-        body: {
-          'chat_id': SecureVault.adminId,
-          'text': '📩 رسالة من داخل تطبيق sabri:\n👤 الاسم: ${widget.student['full_name']}\n🆔 اليوزر: @${widget.student['username']}\n💬 الرسالة: $txt',
-        },
-      );
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('✅ وصلت رسالتك للمطور @vv_g_l')));
-    } catch (_) {}
+  Future<void> _updateField(Map<String, dynamic> data) async {
+    final u = widget.me['username'];
+    if (u == null) return;
+    await http.patch(Uri.parse('${SecureVault.sbUrl}/rest/v1/students?username=eq.$u'), headers: SecureVault.headers, body: jsonEncode(data));
+    widget.onRefresh();
   }
 
   @override
   Widget build(BuildContext context) {
-    final isVip = widget.student['is_vip'] == true;
+    final gold = Theme.of(context).primaryColor;
+    final isVip = widget.me['is_vip'] == true;
+
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        GlassCard(
-          child: Column(children: [
-            const Loli3DAvatar(size: 85),
-            const SizedBox(height: 10),
-            Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-              Text(widget.student['full_name'] ?? '', style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w900)),
-              const SizedBox(width: 6),
-              if (isVip) Image.asset('assets/images/vip_badge.png', width: 22, height: 22, errorBuilder: (_, __, ___) => const Icon(Icons.verified, color: Colors.amber)),
-            ]),
-            Text('@${widget.student['username']} • النقاط: ${widget.student['points'] ?? 0}', style: const TextStyle(color: Colors.amber)),
-            const SizedBox(height: 14),
-            if (!isVip)
-              ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFF59E0B), foregroundColor: Colors.black),
-                onPressed: () {
-                  SoundFX.play('open');
-                  launchUrl(Uri.parse('https://t.me/vv_g_l'), mode: LaunchMode.externalApplication);
-                },
-                icon: const Icon(Icons.workspace_premium_rounded),
-                label: const Text('طلب تفعيل شارة VIP / PRO عبر تليجرام', style: TextStyle(fontWeight: FontWeight.bold)),
-              ),
-          ]),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('👤 الملف الشخصي (@${widget.me['username'] ?? ''})', style: TextStyle(color: gold, fontWeight: FontWeight.bold, fontSize: 16)),
+                const SizedBox(height: 12),
+                TextField(controller: _nameCtrl, decoration: const InputDecoration(labelText: 'الاسم الظاهر للجميع', border: OutlineInputBorder())),
+                const SizedBox(height: 10),
+                TextField(controller: _bioCtrl, decoration: const InputDecoration(labelText: 'النبذة التعريفية (Bio)', border: OutlineInputBorder())),
+                const SizedBox(height: 10),
+                TextField(controller: _goalsCtrl, decoration: const InputDecoration(labelText: 'أهدافي الدراسية', border: OutlineInputBorder())),
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton(style: ElevatedButton.styleFrom(backgroundColor: gold, foregroundColor: Colors.black), onPressed: _saveProfile, child: const Text('حفظ الملف الشخصي ✅', style: TextStyle(fontWeight: FontWeight.bold))),
+                ),
+              ],
+            ),
+          ),
         ),
-        const SizedBox(height: 14),
-
-        GlassCard(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Text('⚙️ الإعدادات وتعديل الملف الشخصي', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Colors.amber)),
-            const SizedBox(height: 10),
-            Row(children: [
-              Expanded(
-                child: TextField(
-                  controller: _editNameCtrl,
-                  decoration: InputDecoration(labelText: 'تعديل الاسم', filled: true, fillColor: const Color(0xFF080C18), border: OutlineInputBorder(borderRadius: BorderRadius.circular(12))),
+        const SizedBox(height: 12),
+        // قسم تخصيص VIP (Telegram Premium Style)
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(Icons.workspace_premium, color: gold),
+                    const SizedBox(width: 6),
+                    Text('امتيازات وتخصيص VIP الحصري', style: TextStyle(color: gold, fontWeight: FontWeight.bold)),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                if (!isVip)
+                  ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(backgroundColor: gold, foregroundColor: Colors.black),
+                    icon: const Icon(Icons.telegram),
+                    label: const Text('اطلب تفعيل VIP من المطور (@vv_g_l)'),
+                    onPressed: () => launchUrl(Uri.parse('https://t.me/vv_g_l'), mode: LaunchMode.externalApplication),
+                  )
+                else ...[
+                  const Text('اختر لون خلفية بروفايلك العام:'),
+                  const SizedBox(height: 6),
+                  Row(
+                    children: List.generate(4, (i) => Padding(
+                      padding: const EdgeInsets.only(left: 8),
+                      child: ChoiceChip(
+                        label: Text('ثيم ${i + 1}'),
+                        selected: (widget.me['vip_theme'] ?? 0) == i,
+                        onSelected: (_) => _updateField({'vip_theme': i}),
+                      ),
+                    )),
+                  ),
+                  const SizedBox(height: 8),
+                  const Text('اختر رمز الحالة المتحرك (Emoji Status):'),
+                  Row(
+                    children: ['👑', '🔥', '⚡', '🎯', '🚀'].map((e) => IconButton(
+                      onPressed: () => _updateField({'vip_status_emoji': e}),
+                      icon: Text(e, style: const TextStyle(fontSize: 22)),
+                    )).toList(),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        // الإعدادات والخصوصية والأجهزة
+        Card(
+          child: Column(
+            children: [
+              ListTile(
+                leading: Icon(Icons.devices, color: gold),
+                title: const Text('الأجهزة والجلسات المتصلة'),
+                subtitle: Text('الجهاز الحالي: ${widget.me['device_info'] ?? 'Android Phone'}'),
+                trailing: TextButton(
+                  onPressed: () {
+                    final newTok = '${DateTime.now().millisecondsSinceEpoch}';
+                    SharedPreferences.getInstance().then((p) => p.setString('session_token', newTok));
+                    _updateField({'session_token': newTok});
+                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('🔒 تم إنهاء جميع الجلسات الأخرى وتأمين حسابك!')));
+                  },
+                  child: const Text('طرد البقية'),
                 ),
               ),
-              const SizedBox(width: 8),
-              ElevatedButton(onPressed: _updateName, child: const Text('حفظ')),
-            ]),
-            SwitchListTile(
-              title: const Text('المؤثرات الصوتية التفاعلية'),
-              value: SoundFX.enabled,
-              activeColor: Colors.amber,
-              onChanged: (v) async {
-                final p = await SharedPreferences.getInstance();
-                await p.setBool('sfx', v);
-                setState(() => SoundFX.enabled = v);
-                if (v) SoundFX.play('toggle');
+              SwitchListTile(
+                title: const Text('إظهار أهدافي للجميع'),
+                value: widget.me['show_goals'] != false,
+                onChanged: (v) => _updateField({'show_goals': v}),
+              ),
+              SwitchListTile(
+                title: const Text('إظهار أوسمتي وإنجازاتي للجميع'),
+                value: widget.me['show_achievements'] != false,
+                onChanged: (v) => _updateField({'show_achievements': v}),
+              ),
+              SwitchListTile(
+                title: const Text('المؤثرات الصوتية والتفاعلية'),
+                value: SoundFX.enabled,
+                onChanged: (v) async {
+                  final p = await SharedPreferences.getInstance();
+                  await p.setBool('sound_fx', v);
+                  setState(() => SoundFX.enabled = v);
+                },
+              ),
+              ListTile(
+                leading: Icon(Icons.format_size, color: gold),
+                title: const Text('حجم خط التطبيق'),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextButton(onPressed: () => SabriApp.of(context)?.updateSettings(fontScale: 0.9), child: const Text('صغير')),
+                    TextButton(onPressed: () => SabriApp.of(context)?.updateSettings(fontScale: 1.0), child: const Text('متوسط')),
+                    TextButton(onPressed: () => SabriApp.of(context)?.updateSettings(fontScale: 1.15), child: const Text('كبير')),
+                  ],
+                ),
+              ),
+              ListTile(
+                leading: Icon(Icons.palette, color: gold),
+                title: const Text('مظهر التطبيق (الثيم)'),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextButton(onPressed: () => SabriApp.of(context)?.updateSettings(themeIdx: 0), child: const Text('ملكي')),
+                    TextButton(onPressed: () => SabriApp.of(context)?.updateSettings(themeIdx: 1), child: const Text('ليلي')),
+                    TextButton(onPressed: () => SabriApp.of(context)?.updateSettings(themeIdx: 2), child: const Text('زمردي')),
+                  ],
+                ),
+              ),
+              ListTile(
+                leading: const Icon(Icons.logout, color: Colors.redAccent),
+                title: const Text('تسجيل الخروج من الحساب', style: TextStyle(color: Colors.redAccent)),
+                onTap: () async {
+                  final p = await SharedPreferences.getInstance();
+                  await p.remove('username');
+                  if (mounted) Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => const AuthScreen()));
+                },
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+// ==================== شاشة محادثة الدعم الفني الثنائية مع المطور صبري ====================
+class SupportChatScreen extends StatefulWidget {
+  final Map<String, dynamic> me;
+  const SupportChatScreen({super.key, required this.me});
+
+  @override
+  State<SupportChatScreen> createState() => _SupportChatScreenState();
+}
+
+class _SupportChatScreenState extends State<SupportChatScreen> {
+  List<dynamic> _msgs = [];
+  final _ctrl = TextEditingController();
+  Timer? _t;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+    _t = Timer.periodic(const Duration(seconds: 5), (_) => _load());
+  }
+
+  Future<void> _load() async {
+    final u = widget.me['username'];
+    if (u == null) return;
+    final res = await http.get(Uri.parse('${SecureVault.sbUrl}/rest/v1/support_chat?username=eq.$u&order=id.asc'), headers: SecureVault.headers);
+    if (res.statusCode == 200 && mounted) setState(() => _msgs = jsonDecode(res.body) as List);
+  }
+
+  Future<void> _send() async {
+    final txt = _ctrl.text.trim();
+    if (txt.isEmpty) return;
+    final u = widget.me['username'] ?? 'student';
+    final name = widget.me['full_name'] ?? 'طالب';
+    _ctrl.clear();
+
+    await http.post(Uri.parse('${SecureVault.sbUrl}/rest/v1/support_chat'), headers: SecureVault.headers, body: jsonEncode({
+      'username': u,
+      'full_name': name,
+      'sender_role': 'student',
+      'message': txt,
+    }));
+    await SecureVault.notifyAdmin('📩 **رسالة جديدة للمطور من الطالب:**\n👤 $name (`$u`)\n💬 $txt\n\nللرد عليه اكتب في البوت:\n`/reply $u ردك هنا`');
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _t?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final gold = Theme.of(context).primaryColor;
+    return Scaffold(
+      appBar: AppBar(title: const Text('💬 محادثة المطور صبري المباشرة')),
+      body: Column(
+        children: [
+          Expanded(
+            child: ListView.builder(
+              padding: const EdgeInsets.all(14),
+              itemCount: _msgs.length,
+              itemBuilder: (_, i) {
+                final m = _msgs[i];
+                final isAdmin = m['sender_role'] == 'admin';
+                return Align(
+                  alignment: isAdmin ? Alignment.centerRight : Alignment.centerLeft,
+                  child: Container(
+                    margin: const EdgeInsets.only(bottom: 8),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: isAdmin ? gold.withOpacity(0.25) : Theme.of(context).cardColor,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: isAdmin ? gold : Colors.white12),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(isAdmin ? '👑 المطور صبري' : 'أنت', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: isAdmin ? gold : Colors.white70)),
+                        const SizedBox(height: 4),
+                        Text(m['message'] ?? ''),
+                      ],
+                    ),
+                  ),
+                );
               },
             ),
-          ]),
-        ),
-        const SizedBox(height: 14),
-
-        GlassCard(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Text('📩 مراسلة المطور (@vv_g_l)', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Colors.amber)),
-            const SizedBox(height: 10),
-            TextField(
-              controller: _devMsgCtrl,
-              maxLines: 2,
-              decoration: InputDecoration(hintText: 'اكتب استفسارك أو اقتراحك للمطور...', filled: true, fillColor: const Color(0xFF080C18), border: OutlineInputBorder(borderRadius: BorderRadius.circular(12))),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(8),
+            child: Row(
+              children: [
+                Expanded(child: TextField(controller: _ctrl, decoration: const InputDecoration(hintText: 'اكتب رسالتك للمطور صبري...', border: OutlineInputBorder()))),
+                IconButton(icon: Icon(Icons.send, color: gold), onPressed: _send),
+              ],
             ),
-            const SizedBox(height: 10),
-            SizedBox(
-              width: double.infinity,
-              child: ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF38BDF8), foregroundColor: Colors.black),
-                onPressed: _sendToDev,
-                icon: const Icon(Icons.send_rounded),
-                label: const Text('إرسال مباشرة إلى بوت المطور', style: TextStyle(fontWeight: FontWeight.bold)),
-              ),
-            ),
-          ]),
-        ),
-        const SizedBox(height: 16),
-        Center(child: Text('جميع الحقوق محفوظة للمطور صبري • @vv_g_l', style: TextStyle(color: Colors.white54, fontSize: 12))),
-      ],
+          ),
+        ],
+      ),
     );
   }
 }
