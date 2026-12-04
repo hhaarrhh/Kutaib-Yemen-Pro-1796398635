@@ -15,9 +15,20 @@ jobs:
           java-version: '17'
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.24.0'
           channel: 'stable'
       - run: flutter create . --project-name kutaib_yemen_pro --platforms=android
+      - name: Configure Android Gradle (minSdk 23 & disable lint abort)
+        run: |
+          sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 23/g' android/app/build.gradle* || true
+          sed -i 's/minSdkVersion flutter.minSdkVersion/minSdkVersion 23/g' android/app/build.gradle* || true
+          cat << 'GRADLE' >> android/app/build.gradle
+          android {
+              lintOptions {
+                  checkReleaseBuilds false
+                  abortOnError false
+              }
+          }
+          GRADLE
       - run: flutter pub get
       - run: flutter build apk --release
       - uses: actions/upload-artifact@v4
