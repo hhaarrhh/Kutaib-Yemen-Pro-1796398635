@@ -1,4 +1,4 @@
-name: Build Flutter Release APK
+name: Build Sabri Release APK
 on:
   push:
     branches: [ main ]
@@ -16,10 +16,11 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: 'stable'
-      - run: flutter create . --project-name kutaib_yemen_pro --platforms=android
+      - run: flutter create . --project-name sabri --platforms=android
       - run: flutter pub get
-      - run: flutter build apk --release --no-tree-shake-icons
+      - run: flutter analyze --no-fatal-infos
+      - run: flutter build apk --release --obfuscate --split-debug-info=build/debug-info --no-tree-shake-icons
       - uses: actions/upload-artifact@v4
         with:
-          name: Kutaib-Yemen-Pro-APK
+          name: Sabri-Pro-APK
           path: build/app/outputs/flutter-apk/app-release.apk
