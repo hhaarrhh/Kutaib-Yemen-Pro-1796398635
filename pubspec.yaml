@@ -13,13 +13,8 @@ dependencies:
     sdk: flutter
   google_fonts: ^6.2.1
   page_flip: ^0.2.5+1
-  pdfx: ^2.8.0
-  audioplayers: ^6.1.0
   shared_preferences: ^2.3.3
   flutter_animate: ^4.5.0
 
 flutter:
   uses-material-design: true
-  assets:
-    - assets/pdfs/
-    - assets/sounds/
