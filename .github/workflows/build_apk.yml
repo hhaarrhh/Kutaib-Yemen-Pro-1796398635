@@ -17,20 +17,15 @@ jobs:
         with:
           channel: 'stable'
       - run: flutter create . --project-name kutaib_yemen_pro --platforms=android
-      - name: Configure Android Gradle (minSdk 23 & disable lint abort)
+      - name: Set minSdk to 23 safely
         run: |
-          sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 23/g' android/app/build.gradle* || true
-          sed -i 's/minSdkVersion flutter.minSdkVersion/minSdkVersion 23/g' android/app/build.gradle* || true
-          cat << 'GRADLE' >> android/app/build.gradle
-          android {
-              lintOptions {
-                  checkReleaseBuilds false
-                  abortOnError false
-              }
-          }
-          GRADLE
+          if [ -f android/app/build.gradle.kts ]; then
+            sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 23/g' android/app/build.gradle.kts
+          elif [ -f android/app/build.gradle ]; then
+            sed -i 's/minSdkVersion flutter.minSdkVersion/minSdkVersion 23/g' android/app/build.gradle
+          fi
       - run: flutter pub get
-      - run: flutter build apk --release
+      - run: flutter build apk --release --no-tree-shake-icons
       - uses: actions/upload-artifact@v4
         with:
           name: Kutaib-Yemen-Pro-APK
