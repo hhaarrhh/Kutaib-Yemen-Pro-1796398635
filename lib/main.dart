@@ -10,7 +10,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:url_launcher/url_launcher.dart';
-import 'data/universities_data.dart';
+
 
 class SecureVault {
   static const String sbUrl = 'https://wrvgzszymptkksbwtlpc.supabase.co';
@@ -676,18 +676,25 @@ class _HomeTabState extends State<HomeTab> {
         ),
         const SizedBox(height: 12),
         // التخصصات
-        ...universitiesData.expand((u) => u.majors).map((m) {
+        ...[
+          ['الطب البشري وطب الأسنان', 'كلية الطب والعلوم الصحية'],
+          ['الذكاء الاصطناعي والأمن السيبراني', 'كلية الحاسوب وتقنية المعلومات'],
+          ['الأمن السيبراني والشبكات', 'كلية الحاسوب وتقنية المعلومات'],
+          ['الهندسة وتقنية المعلومات', 'كلية الهندسة'],
+          ['تقنية المعلومات وعلوم الحاسوب', 'كلية العلوم التطبيقية'],
+          ['هندسة البرمجيات ونظم المعلومات', 'كلية الحاسوب وتقنية المعلومات'],
+        ].map((m) {
           return Card(
             margin: const EdgeInsets.only(bottom: 10),
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
             child: ListTile(
               leading: CircleAvatar(backgroundColor: gold.withOpacity(0.2), child: Icon(Icons.menu_book, color: gold)),
-              title: Text(m.name, style: const TextStyle(fontWeight: FontWeight.bold)),
-              subtitle: Text('$_selectedUni • ${m.college}'),
+              title: Text(m[0], style: const TextStyle(fontWeight: FontWeight.bold)),
+              subtitle: Text('$_selectedUni • ${m[1]}'),
               trailing: const Icon(Icons.arrow_forward_ios, size: 16),
               onTap: () {
                 SoundFX.tap();
-                Navigator.push(context, MaterialPageRoute(builder: (_) => BooksListScreen(university: _selectedUni, specialty: m.name)));
+                Navigator.push(context, MaterialPageRoute(builder: (_) => BooksListScreen(university: _selectedUni, specialty: m[0])));
               },
             ),
           );
