@@ -11,13 +11,12 @@ dependencies:
     sdk: flutter
   flutter_localizations:
     sdk: flutter
-  google_fonts: ^6.1.0
+  google_fonts: ^6.2.1
   page_flip: ^0.2.5+1
-  pdfx: ^2.6.0
-  audioplayers: ^5.2.1
-  shared_preferences: ^2.2.2
+  pdfx: ^2.8.0
+  audioplayers: ^6.1.0
+  shared_preferences: ^2.3.3
   flutter_animate: ^4.5.0
-  iconsax: ^0.0.8
 
 flutter:
   uses-material-design: true
