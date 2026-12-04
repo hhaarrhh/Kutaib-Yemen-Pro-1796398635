@@ -8,7 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:syncfusion_flutter_pdfviewer/pdfviewer.dart';
+import 'package:pdfrx/pdfrx.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'data/universities_data.dart';
 
@@ -887,16 +887,18 @@ class _InternalPdf3DReaderState extends State<InternalPdf3DReader> {
           Center(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: Text('$_page / $_total', style: TextStyle(color: gold, fontWeight: FontWeight.bold)))),
         ],
       ),
-      body: SfPdfViewer.file(
-        widget.file,
+      body: PdfViewer.file(
+        widget.file.path,
         controller: _pdfCtrl,
-        pageLayoutMode: PdfPageLayoutMode.single,
-        scrollDirection: PdfScrollDirection.horizontal,
-        onDocumentLoaded: (d) => setState(() => _total = d.document.pages.count),
-        onPageChanged: (d) {
-          SoundFX.tap();
-          setState(() => _page = d.newPageNumber);
-        },
+        params: PdfViewerParams(
+          onViewerReady: (doc, ctrl) {
+            if (mounted) setState(() => _total = doc.pages.length);
+          },
+          onPageChanged: (p) {
+            SoundFX.tap();
+            if (mounted && p != null) setState(() => _page = p);
+          },
+        ),
       ),
     );
   }
