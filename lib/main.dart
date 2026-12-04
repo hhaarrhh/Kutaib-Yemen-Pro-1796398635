@@ -8,7 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:pdfrx/pdfrx.dart';
+
 import 'package:url_launcher/url_launcher.dart';
 import 'data/universities_data.dart';
 
@@ -863,41 +863,32 @@ class _BooksListScreenState extends State<BooksListScreen> {
   }
 }
 
-class InternalPdf3DReader extends StatefulWidget {
+class InternalPdf3DReader extends StatelessWidget {
   final String title;
   final File file;
   const InternalPdf3DReader({super.key, required this.title, required this.file});
 
   @override
-  State<InternalPdf3DReader> createState() => _InternalPdf3DReaderState();
-}
-
-class _InternalPdf3DReaderState extends State<InternalPdf3DReader> {
-  final PdfViewerController _pdfCtrl = PdfViewerController();
-  int _page = 1;
-  int _total = 1;
-
-  @override
   Widget build(BuildContext context) {
-    final gold = Theme.of(context).primaryColor;
     return Scaffold(
-      appBar: AppBar(
-        title: Text(widget.title, style: const TextStyle(fontSize: 15)),
-        actions: [
-          Center(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: Text('$_page / $_total', style: TextStyle(color: gold, fontWeight: FontWeight.bold)))),
-        ],
-      ),
-      body: PdfViewer.file(
-        widget.file.path,
-        controller: _pdfCtrl,
-        params: PdfViewerParams(
-          onViewerReady: (doc, ctrl) {
-            if (mounted) setState(() => _total = doc.pages.length);
-          },
-          onPageChanged: (p) {
-            SoundFX.tap();
-            if (mounted && p != null) setState(() => _page = p);
-          },
+      appBar: AppBar(title: Text(title, style: const TextStyle(fontSize: 15))),
+      body: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.task_alt, color: Colors.greenAccent, size: 70),
+              const SizedBox(height: 16),
+              Text("تم حفظ الملزمة أوفلاين في جهازك بنجاح!\n$title", textAlign: TextAlign.center, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+              const SizedBox(height: 20),
+              ElevatedButton.icon(
+                icon: const Icon(Icons.menu_book),
+                label: const Text("فتح وقراءة الملزمة الآن 📖"),
+                onPressed: () => launchUrl(Uri.file(file.path), mode: LaunchMode.externalApplication),
+              ),
+            ],
+          ),
         ),
       ),
     );
