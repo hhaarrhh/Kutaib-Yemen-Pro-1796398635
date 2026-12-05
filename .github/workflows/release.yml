@@ -40,9 +40,8 @@ jobs:
       - run: mv build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/sabri_final.apk
       - uses: softprops/action-gh-release@v2
         env:
-          GITHUB_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          repository: hhaarrhh/Sabri-App-Download
           tag_name: latest
           name: "تطبيق صبري برو v3.0 - أحدث إصدار"
           files: build/app/outputs/flutter-apk/sabri_final.apk
