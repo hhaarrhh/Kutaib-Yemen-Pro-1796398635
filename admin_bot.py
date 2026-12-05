@@ -28,7 +28,7 @@ import json
 TOKEN = "9087180157:AAFBggn550_MbTxCdo5BR_O0LxtgkNxjUZk"
 ADMIN_ID = 6273428309
 SB_URL = "https://wrvgzszymptkksbwtlpc.supabase.co"
-SB_KEY = "sb_publishable_z4DhJWiX1Jhk3QhEWPFAmw_5BnVtvfF"
+SB_KEY = "sb_secret_5mUWcMCOqFJcUizvm3Dn2Q_iqpP9nPe"
 
 bot = telebot.TeleBot(TOKEN)
 temp_data = {}
