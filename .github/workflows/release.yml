@@ -31,7 +31,8 @@ jobs:
       - run: sed -i 's/<application/<uses-permission android:name="android.permission.INTERNET"\/>\n    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"\/>\n    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"\/>\n    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES"\/>\n    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"\/>\n    <application/' android/app/src/main/AndroidManifest.xml
       - run: flutter pub get
       - run: flutter analyze --no-fatal-infos
-      - run: flutter build apk -x lintVitalAnalyzeRelease --release --target-platform android-arm64 --no-tree-shake-icons
+      - run: python3 -c 'import glob; [open(f,"w").write(open(f).read().replace("android {","android {\n    lint { checkReleaseBuilds = false; abortOnError = false }",1)) for f in glob.glob("android/app/build.gradle*") if "checkReleaseBuilds" not in open(f).read()]'
+        flutter build apk --release --target-platform android-arm64 --no-tree-shake-icons
       - run: mv build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/sabri_final.apk
       - uses: softprops/action-gh-release@v2
         env:
