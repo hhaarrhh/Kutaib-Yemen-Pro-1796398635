@@ -2751,3 +2751,102 @@ class SupportChatScreen extends StatefulWidget {
   @override
   State<SupportChatScreen> createState() => _SupportChatScreenState();
 }
+
+class _SupportChatScreenState extends State<SupportChatScreen> {
+  List<dynamic> _msgs = [];
+  final _ctrl = TextEditingController();
+  Timer? _t;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+    _t = Timer.periodic(const Duration(seconds: 2), (_) => _load());
+  }
+
+  Future<void> _load() async {
+    final u = widget.me['username'];
+    if (u == null) return;
+    final res = await http.get(Uri.parse('${SecureVault.sbUrl}/rest/v1/support_chat?username=eq.$u&order=id.asc'), headers: SecureVault.headers);
+    if (res.statusCode == 200 && mounted) {
+      final list = jsonDecode(res.body) as List;
+      if (list.length != _msgs.length) {
+        setState(() => _msgs = list);
+      }
+    }
+  }
+
+  Future<void> _send() async {
+    final txt = _ctrl.text.trim();
+    if (txt.isEmpty) return;
+    final u = widget.me['username'] ?? 'student';
+    final name = widget.me['full_name'] ?? 'طالب';
+    _ctrl.clear();
+
+    await http.post(Uri.parse('${SecureVault.sbUrl}/rest/v1/support_chat'), headers: SecureVault.headers, body: jsonEncode({
+      'username': u,
+      'full_name': name,
+      'sender_role': 'student',
+      'message': txt,
+    }));
+    await SecureVault.notifyAdmin('📩 **رسالة جديدة للمطور من الطالب:**\n👤 $name (`$u`)\n💬 $txt\n\nللرد عليه اكتب في البوت:\n`/reply $u ردك هنا`');
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _t?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final gold = Theme.of(context).primaryColor;
+    return Scaffold(
+      appBar: AppBar(title: const Text('💬 محادثة المطور صبري المباشرة')),
+      body: Column(
+        children: [
+          Expanded(
+            child: ListView.builder(
+              padding: const EdgeInsets.all(14),
+              itemCount: _msgs.length,
+              itemBuilder: (_, i) {
+                final m = _msgs[i];
+                final isAdmin = m['sender_role'] == 'admin';
+                return Align(
+                  alignment: isAdmin ? Alignment.centerRight : Alignment.centerLeft,
+                  child: Container(
+                    margin: const EdgeInsets.only(bottom: 8),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: isAdmin ? gold.withOpacity(0.25) : Theme.of(context).cardColor,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: isAdmin ? gold : Colors.white12),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(isAdmin ? '👑 المطور صبري' : 'أنت', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: isAdmin ? gold : Colors.white70)),
+                        const SizedBox(height: 4),
+                        Text(m['message'] ?? ''),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(8),
+            child: Row(
+              children: [
+                Expanded(child: TextField(controller: _ctrl, decoration: const InputDecoration(hintText: 'اكتب رسالتك للمطور صبري...', border: OutlineInputBorder()))),
+                IconButton(icon: Icon(Icons.send, color: gold), onPressed: _send),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
