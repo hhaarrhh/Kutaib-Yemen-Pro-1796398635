@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [ main ]
-    paths: [ 'lib/**', 'pubspec.yaml' ]
+    paths: [ 'lib/**', 'pubspec.yaml', '.github/workflows/release.yml' ]
 permissions:
   contents: write
 jobs:
@@ -19,10 +19,18 @@ jobs:
         with:
           channel: 'stable'
       - run: flutter create . --project-name sabri --platforms=android
-      - run: sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 21/' android/app/build.gradle.kts || true
-      - run: sed -i 's/minSdkVersion flutter.minSdkVersion/minSdkVersion 21/' android/app/build.gradle || true
+      - run: |
+          python3 -c '
+          p = "android/app/build.gradle.kts"
+          s = open(p).read()
+          s = s.replace("minSdk = flutter.minSdkVersion", "minSdk = 21")
+          s = s.replace("compileOptions {", "compileOptions {\n        isCoreLibraryDesugaringEnabled = true")
+          s += "\ndependencies {\n    coreLibraryDesugaring(\"com.android.tools:desugar_jdk_libs:2.0.4\")\n}\n"
+          open(p, "w").write(s)
+          '
       - run: sed -i 's/<application/<uses-permission android:name="android.permission.INTERNET"\/>\n    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"\/>\n    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"\/>\n    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES"\/>\n    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"\/>\n    <application/' android/app/src/main/AndroidManifest.xml
       - run: flutter pub get
+      - run: flutter analyze --no-fatal-infos
       - run: flutter build apk --release --target-platform android-arm64 --no-tree-shake-icons
       - run: mv build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/sabri_final.apk
       - uses: softprops/action-gh-release@v2
