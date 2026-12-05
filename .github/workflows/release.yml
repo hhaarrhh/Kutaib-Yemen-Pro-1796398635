@@ -23,7 +23,10 @@ jobs:
       - run: flutter build apk --release --target-platform android-arm64 --no-tree-shake-icons
       - run: mv build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/sabri_final.apk
       - uses: softprops/action-gh-release@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.RELEASE_TOKEN }}
         with:
+          repository: hhaarrhh/Sabri-App-Download
           tag_name: latest
           name: "تطبيق صبري - أحدث إصدار"
           files: build/app/outputs/flutter-apk/sabri_final.apk
