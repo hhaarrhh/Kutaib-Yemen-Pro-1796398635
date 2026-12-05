@@ -19,7 +19,9 @@ jobs:
         with:
           channel: 'stable'
       - run: flutter create . --project-name sabri --platforms=android
-      - run: sed -i 's/<application/<uses-permission android:name="android.permission.INTERNET"\/>\n    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"\/>\n    <application/' android/app/src/main/AndroidManifest.xml
+      - run: sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 21/' android/app/build.gradle.kts || true
+      - run: sed -i 's/minSdkVersion flutter.minSdkVersion/minSdkVersion 21/' android/app/build.gradle || true
+      - run: sed -i 's/<application/<uses-permission android:name="android.permission.INTERNET"\/>\n    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"\/>\n    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"\/>\n    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES"\/>\n    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"\/>\n    <application/' android/app/src/main/AndroidManifest.xml
       - run: flutter pub get
       - run: flutter build apk --release --target-platform android-arm64 --no-tree-shake-icons
       - run: mv build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/sabri_final.apk
@@ -29,5 +31,5 @@ jobs:
         with:
           repository: hhaarrhh/Sabri-App-Download
           tag_name: latest
-          name: "تطبيق صبري - أحدث إصدار"
+          name: "تطبيق صبري برو v3.0 - أحدث إصدار"
           files: build/app/outputs/flutter-apk/sabri_final.apk

@@ -1,7 +1,7 @@
 name: sabri
 description: Sabri University Prep & AI Platform
 publish_to: 'none'
-version: 2.0.0+2
+version: 3.0.0+3
 
 environment:
   sdk: '>=3.2.0 <4.0.0'
@@ -14,6 +14,9 @@ dependencies:
   url_launcher: ^6.2.6
   crypto: ^3.0.3
   path_provider: ^2.1.3
+  open_filex: ^4.4.0
+  image_picker: ^1.1.2
+  flutter_local_notifications: ^17.2.2
 
 dev_dependencies:
   flutter_test:
