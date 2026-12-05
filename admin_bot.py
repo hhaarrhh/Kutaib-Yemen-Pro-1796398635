@@ -1,9 +1,26 @@
+import os, threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+class PingHandler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(b"Sabri Bot Alive 24/7")
+    def log_message(self, format, *args):
+        pass
+
+def start_keep_alive():
+    port = int(os.environ.get("PORT", 10000))
+    server = HTTPServer(("0.0.0.0", port), PingHandler)
+    server.serve_forever()
+
+threading.Thread(target=start_keep_alive, daemon=True).start()
+
 import telebot
 from telebot import types
 import urllib.request
 import urllib.parse
 import json
-import re
 
 TOKEN = "9087180157:AAFBggn550_MbTxCdo5BR_O0LxtgkNxjUZk"
 ADMIN_ID = 6273428309
@@ -13,25 +30,15 @@ SB_KEY = "sb_publishable_z4DhJWiX1Jhk3QhEWPFAmw_5BnVtvfF"
 bot = telebot.TeleBot(TOKEN)
 temp_data = {}
 
-# استخراج الجامعات والتخصصات الحقيقية من كود التطبيق مباشرة لضمان التطابق 100%
-def load_app_entities():
-    try:
-        txt = open("lib/data/universities_data.dart", encoding="utf-8").read()
-        unis = []
-        for m in re.finditer(r"UniversityItem\(\s*name:\s*['\"]([^'\"]+)['\"]", txt):
-            if m.group(1) not in unis:
-                unis.append(m.group(1))
-        specs = []
-        for m in re.finditer(r"MajorItem\(\s*name:\s*['\"]([^'\"]+)['\"]", txt):
-            if m.group(1) not in specs:
-                specs.append(m.group(1))
-        return (unis or ["جامعة إب", "جامعة صنعاء", "جامعة تعز", "جامعة العلوم والتكنولوجيا", "جامعة الجزيرة"],
-                specs or ["الطب البشري وطب الأسنان", "الأمن السيبراني والشبكات", "الذكاء الاصطناعي والأمن السيبراني", "الهندسة وتقنية المعلومات", "تقنية المعلومات وعلوم الحاسوب", "هندسة البرمجيات ونظم المعلومات"])
-    except Exception:
-        return (["جامعة إب", "جامعة صنعاء", "جامعة تعز", "جامعة العلوم والتكنولوجيا", "جامعة الجزيرة"],
-                ["الطب البشري وطب الأسنان", "الأمن السيبراني والشبكات", "الذكاء الاصطناعي والأمن السيبراني", "الهندسة وتقنية المعلومات", "تقنية المعلومات وعلوم الحاسوب", "هندسة البرمجيات ونظم المعلومات"])
-
-APP_UNIS, APP_SPECS = load_app_entities()
+APP_UNIS = ["جامعة إب", "جامعة صنعاء", "جامعة تعز", "جامعة العلوم والتكنولوجيا", "جامعة الجزيرة"]
+APP_SPECS = [
+    "الطب البشري وطب الأسنان",
+    "الذكاء الاصطناعي والأمن السيبراني",
+    "الأمن السيبراني والشبكات",
+    "الهندسة وتقنية المعلومات",
+    "تقنية المعلومات وعلوم الحاسوب",
+    "هندسة البرمجيات ونظم المعلومات"
+]
 
 def sb_req(path, method="GET", data=None):
     url = f"{SB_URL}/rest/v1/{path}"
@@ -55,16 +62,20 @@ def main_menu():
     m.add(
         types.InlineKeyboardButton("📚 إضافة ملزمة / كتاب", callback_data="add_book"),
         types.InlineKeyboardButton("❓ إضافة سؤال اختبار", callback_data="add_q"),
-        types.InlineKeyboardButton("🗂️ عرض الملازم والأسئلة", callback_data="list_content"),
+        types.InlineKeyboardButton("🗂️ عرض وحذف المحتوى", callback_data="list_content"),
         types.InlineKeyboardButton("📊 إحصائيات الطلاب", callback_data="stats"),
         types.InlineKeyboardButton("👑 منح / سحب VIP", callback_data="vip"),
+        types.InlineKeyboardButton("🪙 إهداء عملات لولي / XP", callback_data="gift_coins"),
+        types.InlineKeyboardButton("📩 رسائل الدعم والرد", callback_data="support_list"),
+        types.InlineKeyboardButton("🔔 إرسال إشعار لطالب", callback_data="send_notif"),
         types.InlineKeyboardButton("🔥 إطلاق منافسة نارية", callback_data="comp"),
         types.InlineKeyboardButton("🛑 إيقاف المنافسة", callback_data="stop_comp"),
         types.InlineKeyboardButton("📌 تثبيت موضوع نقاش", callback_data="topic"),
         types.InlineKeyboardButton("💬 تشغيل/إيقاف الدردشة", callback_data="toggle_chat"),
         types.InlineKeyboardButton("📢 تغيير الإعلان العاجل", callback_data="ann"),
         types.InlineKeyboardButton("🔒 قفل/فتح التطبيق", callback_data="toggle_lock"),
-        types.InlineKeyboardButton("🚫 حظر/فك حظر طالب", callback_data="ban")
+        types.InlineKeyboardButton("🚫 حظر/فك حظر طالب", callback_data="ban"),
+        types.InlineKeyboardButton("🧹 مسح رسالة من الدردشة", callback_data="del_chat")
     )
     return m
 
@@ -86,7 +97,20 @@ def spec_keyboard(prefix):
 def start_cmd(msg):
     if msg.chat.id != ADMIN_ID:
         return
-    bot.send_message(ADMIN_ID, "👑 **لوحة تحكم منصة صبري (sabri) المربوطة بالتخصصات الدقيقة**\nاختر الإجراء المطلوب:", parse_mode="Markdown", reply_markup=main_menu())
+    bot.send_message(ADMIN_ID, "👑 **لوحة تحكم منصة صبري (sabri v2.0) الشاملة**\nتحكم في كل ميزة بالتطبيق من هنا:", parse_mode="Markdown", reply_markup=main_menu())
+
+@bot.message_handler(commands=["reply"])
+def reply_student(msg):
+    if msg.chat.id != ADMIN_ID:
+        return
+    parts = msg.text.split(" ", 2)
+    if len(parts) < 3:
+        bot.send_message(ADMIN_ID, "الصيغة: `/reply اليوزر نص_الرد`", parse_mode="Markdown")
+        return
+    u, txt = parts[1].strip().lstrip("@").lower(), parts[2].strip()
+    sb_req("support_chat", "POST", {"username": u, "full_name": "المطور صبري", "sender_role": "admin", "message": txt})
+    sb_req("user_notifications", "POST", {"target_username": u, "sender_name": "المطور صبري", "title": "💬 رد جديد من المطور صبري!", "body": txt})
+    bot.send_message(ADMIN_ID, f"✅ تم إرسال ردك وحفظه في محادثة الطالب `{u}`!", parse_mode="Markdown")
 
 @bot.callback_query_handler(func=lambda c: c.message.chat.id == ADMIN_ID)
 def cb(c):
@@ -98,14 +122,12 @@ def cb(c):
     elif d.startswith("b_uni|"):
         val = d.split("|", 1)[1]
         temp_data["book_unis"] = APP_UNIS if val == "ALL" else [APP_UNIS[int(val)]]
-        label = "جميع الجامعات" if val == "ALL" else temp_data["book_unis"][0]
-        bot.send_message(ADMIN_ID, f"✅ الجامعة: **{label}**\n🎯 الآن اختر **التخصص**:", parse_mode="Markdown", reply_markup=spec_keyboard("b_spec"))
+        bot.send_message(ADMIN_ID, "🎯 اختر **التخصص**:", parse_mode="Markdown", reply_markup=spec_keyboard("b_spec"))
 
     elif d.startswith("b_spec|"):
         val = d.split("|", 1)[1]
         temp_data["book_specs"] = APP_SPECS if val == "ALL" else [APP_SPECS[int(val)]]
-        label = "جميع التخصصات" if val == "ALL" else temp_data["book_specs"][0]
-        m = bot.send_message(ADMIN_ID, f"✅ التخصص: **{label}**\n✍️ أرسل الآن **عنوان الملزمة**:", parse_mode="Markdown")
+        m = bot.send_message(ADMIN_ID, "✍️ أرسل الآن **عنوان الملزمة**:", parse_mode="Markdown")
         bot.register_next_step_handler(m, book_title_step)
 
     elif d == "add_q":
@@ -114,70 +136,76 @@ def cb(c):
     elif d.startswith("q_uni|"):
         val = d.split("|", 1)[1]
         temp_data["q_unis"] = APP_UNIS if val == "ALL" else [APP_UNIS[int(val)]]
-        label = "جميع الجامعات" if val == "ALL" else temp_data["q_unis"][0]
-        bot.send_message(ADMIN_ID, f"✅ الجامعة: **{label}**\n🎯 الآن اختر **التخصص**:", parse_mode="Markdown", reply_markup=spec_keyboard("q_spec"))
+        bot.send_message(ADMIN_ID, "🎯 اختر **التخصص**:", parse_mode="Markdown", reply_markup=spec_keyboard("q_spec"))
 
     elif d.startswith("q_spec|"):
         val = d.split("|", 1)[1]
         temp_data["q_specs"] = APP_SPECS if val == "ALL" else [APP_SPECS[int(val)]]
-        label = "جميع التخصصات" if val == "ALL" else temp_data["q_specs"][0]
-        m = bot.send_message(
-            ADMIN_ID,
-            f"✅ التخصص: **{label}**\n\n"
-            "❓ أرسل السؤال والخيارات وضع علامة `*` قبل الإجابة الصحيحة:\n"
-            "`ما هو البروتوكول الآمن؟ | HTTP | *HTTPS | FTP | DNS`",
-            parse_mode="Markdown"
-        )
+        m = bot.send_message(ADMIN_ID, "❓ أرسل السؤال والخيارات وضع `*` قبل الإجابة الصحيحة:\n`السؤال | خيار1 | *الإجابة_الصحيحة | خيار3`", parse_mode="Markdown")
         bot.register_next_step_handler(m, save_question_step)
 
     elif d == "list_content":
         _, bks = sb_req("books?select=*&order=id.desc&limit=10")
         _, qs = sb_req("questions?select=*&order=id.desc&limit=10")
-        lines = ["📚 **آخر الملازم المنشورة:**"]
+        lines = ["📚 **آخر الملازم (لحذف ملزمة أرسل `/delbook رقمها`):**"]
         if isinstance(bks, list) and bks:
             for b in bks:
-                lines.append(f"• `{b.get('university')}` / `{b.get('specialty')}`:\n  **{b.get('title')}**")
-        else:
-            lines.append("• لا توجد ملازم بعد.")
-        lines.append("\n❓ **آخر الأسئلة المنشورة:**")
+                lines.append(f"• ID `{b.get('id')}`: [{b.get('university')} / {b.get('specialty')}] **{b.get('title')}**")
+        lines.append("\n❓ **آخر الأسئلة (لحذف سؤال أرسل `/delq رقمه`):**")
         if isinstance(qs, list) and qs:
             for q in qs:
-                lines.append(f"• `{q.get('university')}` / `{q.get('specialty')}`: {q.get('question_text')[:35]}...")
-        else:
-            lines.append("• لا توجد أسئلة بعد.")
+                lines.append(f"• ID `{q.get('id')}`: [{q.get('specialty')}] {q.get('question_text')[:35]}...")
         bot.send_message(ADMIN_ID, "\n".join(lines), parse_mode="Markdown")
 
     elif d == "stats":
-        st, res = sb_req("students?select=*")
+        st, res = sb_req("students?select=*&order=points.desc")
         if st == 200 and isinstance(res, list):
             lines = [f"👥 **إجمالي الطلاب المسجلين:** {len(res)}\n"]
             for s in res[:30]:
                 v = "👑" if s.get("is_vip") else ""
                 b = "🚫" if s.get("is_banned") else ""
-                lines.append(f"• {s.get('full_name')} (`{s.get('username')}`) {v}{b} - {s.get('points',0)} نقطة")
+                lines.append(f"• {s.get('full_name')} (`{s.get('username')}`) {v}{b}\n  ⭐ {s.get('points',0)} XP | 🪙 {s.get('loli_coins',0)} عملة | 👥 {s.get('followers_count',0)} متابع")
             bot.send_message(ADMIN_ID, "\n".join(lines), parse_mode="Markdown")
 
     elif d == "vip":
-        m = bot.send_message(ADMIN_ID, "✍️ أرسل **يوزر الطالب** (بدون @) لتبديل حالة VIP له:", parse_mode="Markdown")
+        m = bot.send_message(ADMIN_ID, "👑 أرسل **يوزر الطالب** (بدون @) لمنح أو سحب VIP:", parse_mode="Markdown")
         bot.register_next_step_handler(m, do_vip)
 
+    elif d == "gift_coins":
+        m = bot.send_message(ADMIN_ID, "🪙 أرسل اليوزر وعدد العملات والنقاط بهذا الشكل:\n`اليوزر | عملات_لولي | نقاط_XP`\nمثال:\n`haroon | 200 | 500`", parse_mode="Markdown")
+        bot.register_next_step_handler(m, do_gift)
+
+    elif d == "support_list":
+        _, msgs = sb_req("support_chat?sender_role=eq.student&order=id.desc&limit=10")
+        if isinstance(msgs, list) and msgs:
+            lines = ["📩 **آخر رسائل الطلاب للدعم الفني:**\n"]
+            for x in msgs:
+                lines.append(f"• **{x.get('full_name')}** (`{x.get('username')}`):\n  💬 {x.get('message')}\n  للرد: `/reply {x.get('username')} ردك`")
+            bot.send_message(ADMIN_ID, "\n".join(lines), parse_mode="Markdown")
+        else:
+            bot.send_message(ADMIN_ID, "📭 لا توجد رسائل دعم جديدة.")
+
+    elif d == "send_notif":
+        m = bot.send_message(ADMIN_ID, "🔔 أرسل اليوزر وعنوان الإشعار ونصه مفصولين بـ `|`:\n`اليوزر | العنوان | النص`", parse_mode="Markdown")
+        bot.register_next_step_handler(m, do_notif)
+
     elif d == "comp":
-        m = bot.send_message(ADMIN_ID, "🔥 أرسل عنوان المنافسة والتخصص مفصولين بعلامة `|`\nمثال:\n`تحدي الذكاء الاصطناعي | الذكاء الاصطناعي والأمن السيبراني`", parse_mode="Markdown")
+        m = bot.send_message(ADMIN_ID, "🔥 أرسل عنوان المنافسة والتخصص مفصولين بـ `|`:\n`تحدي الأمن السيبراني | الذكاء الاصطناعي والأمن السيبراني`", parse_mode="Markdown")
         bot.register_next_step_handler(m, do_comp)
 
     elif d == "stop_comp":
         sb_req("app_config?id=eq.1", "PATCH", {"comp_title": "", "comp_specialty": ""})
-        bot.send_message(ADMIN_ID, "✅ تم إيقاف إشعار المنافسة النارية.")
+        bot.send_message(ADMIN_ID, "✅ تم إيقاف المنافسة النارية.")
 
     elif d == "topic":
-        m = bot.send_message(ADMIN_ID, "📌 أرسل سؤال المناقشة العام لتثبيته أعلى الدردشة:")
+        m = bot.send_message(ADMIN_ID, "📌 أرسل سؤال المناقشة لتثبيته أعلى الدردشة:")
         bot.register_next_step_handler(m, do_topic)
 
     elif d == "toggle_chat":
         _, cfg = sb_req("app_config?id=eq.1")
         cur = cfg[0].get("chat_enabled", True) if cfg else True
         sb_req("app_config?id=eq.1", "PATCH", {"chat_enabled": not cur})
-        bot.send_message(ADMIN_ID, f"✅ حالة الدردشة الآن: {'مفتوحة 💬' if not cur else 'مغلقة 🤐'}")
+        bot.send_message(ADMIN_ID, f"✅ الدردشة الآن: {'مفتوحة 💬' if not cur else 'مغلقة 🤐'}")
 
     elif d == "ann":
         m = bot.send_message(ADMIN_ID, "📢 أرسل نص الإعلان العاجل الجديد:")
@@ -187,11 +215,31 @@ def cb(c):
         _, cfg = sb_req("app_config?id=eq.1")
         cur = cfg[0].get("is_locked", False) if cfg else False
         sb_req("app_config?id=eq.1", "PATCH", {"is_locked": not cur})
-        bot.send_message(ADMIN_ID, f"✅ حالة التطبيق الآن: {'مقفل للصيانة 🔒' if not cur else 'مفتوح للطلاب 🔓'}")
+        bot.send_message(ADMIN_ID, f"✅ التطبيق الآن: {'مقفل للصيانة 🔒' if not cur else 'مفتوح للطلاب 🔓'}")
 
     elif d == "ban":
-        m = bot.send_message(ADMIN_ID, "🚫 أرسل **يوزر الطالب** (بدون @) لتبديل حالة الحظر:", parse_mode="Markdown")
+        m = bot.send_message(ADMIN_ID, "🚫 أرسل **يوزر الطالب** لتبديل حالة الحظر:", parse_mode="Markdown")
         bot.register_next_step_handler(m, do_ban)
+
+    elif d == "del_chat":
+        _, msgs = sb_req("discussions?order=id.desc&limit=10")
+        lines = ["🧹 **آخر 10 رسائل في الدردشة (لحذف رسالة أرسل `/delmsg رقمها`):**"]
+        if isinstance(msgs, list):
+            for x in msgs:
+                lines.append(f"• ID `{x.get('id')}` ({x.get('full_name')}): {x.get('message')[:35]}")
+        bot.send_message(ADMIN_ID, "\n".join(lines), parse_mode="Markdown")
+
+@bot.message_handler(commands=["delbook", "delq", "delmsg"])
+def del_items(msg):
+    if msg.chat.id != ADMIN_ID:
+        return
+    parts = msg.text.split()
+    if len(parts) < 2 or not parts[1].isdigit():
+        return
+    item_id = parts[1]
+    tbl = "books" if msg.text.startswith("/delbook") else ("questions" if msg.text.startswith("/delq") else "discussions")
+    sb_req(f"{tbl}?id=eq.{item_id}", "DELETE")
+    bot.send_message(ADMIN_ID, f"🗑️ تم حذف العنصر رقم `{item_id}` من `{tbl}` بنجاح!", parse_mode="Markdown")
 
 def book_title_step(msg):
     temp_data["book_title"] = msg.text.strip()
@@ -209,7 +257,7 @@ def book_file_step(msg):
     elif msg.text:
         file_url = msg.text.strip()
     else:
-        bot.send_message(ADMIN_ID, "❌ يرجى إرسال رابط صحيح أو ملف PDF.")
+        bot.send_message(ADMIN_ID, "❌ يرجى إرسال ملف PDF أو رابط مباشر.")
         return
 
     rows = []
@@ -224,40 +272,32 @@ def book_file_step(msg):
             })
     st, res = sb_req("books", "POST", rows)
     if st in (200, 201):
-        bot.send_message(ADMIN_ID, f"✅ **تم نشر الملزمة بنجاح في ({len(rows)}) قسم داخل التطبيق!**", parse_mode="Markdown")
+        bot.send_message(ADMIN_ID, f"✅ **تم نشر الملزمة في ({len(rows)}) قسم داخل التطبيق!**", parse_mode="Markdown")
     else:
-        bot.send_message(ADMIN_ID, f"⚠️ خطأ أثناء الحفظ: {res}")
+        bot.send_message(ADMIN_ID, f"⚠️ خطأ: {res}")
 
 def save_question_step(msg):
     parts = [p.strip() for p in msg.text.split("|")]
     if len(parts) < 3:
-        bot.send_message(ADMIN_ID, "❌ الصيغة غير صحيحة. اكتب السؤال ثم الخيارات مفصولة بـ `|` وضع `*` قبل الإجابة الصحيحة.")
+        bot.send_message(ADMIN_ID, "❌ صيغة غير مكتملة.")
         return
     q_txt = parts[0]
-    opts = []
-    correct_idx = 0
+    opts, correct_idx = [], 0
     for i, opt in enumerate(parts[1:]):
         if opt.startswith("*"):
             correct_idx = i
             opts.append(opt.lstrip("*").strip())
         else:
             opts.append(opt)
-
     rows = []
     for u in temp_data.get("q_unis", ["جامعة إب"]):
         for s in temp_data.get("q_specs", ["الذكاء الاصطناعي والأمن السيبراني"]):
-            rows.append({
-                "university": u,
-                "specialty": s,
-                "question_text": q_txt,
-                "options": opts,
-                "correct_index": correct_idx
-            })
+            rows.append({"university": u, "specialty": s, "question_text": q_txt, "options": opts, "correct_index": correct_idx})
     st, res = sb_req("questions", "POST", rows)
     if st in (200, 201):
-        bot.send_message(ADMIN_ID, f"✅ **تم نشر السؤال بنجاح في ({len(rows)}) قسم داخل التطبيق!**", parse_mode="Markdown")
+        bot.send_message(ADMIN_ID, f"✅ **تم نشر السؤال في ({len(rows)}) قسم!**", parse_mode="Markdown")
     else:
-        bot.send_message(ADMIN_ID, f"⚠️ خطأ أثناء الحفظ: {res}")
+        bot.send_message(ADMIN_ID, f"⚠️ خطأ: {res}")
 
 def do_vip(msg):
     u = msg.text.strip().lstrip("@").lower()
@@ -265,9 +305,36 @@ def do_vip(msg):
     if st == 200 and res:
         new_v = not res[0].get("is_vip", False)
         sb_req(f"students?username=eq.{urllib.parse.quote(u)}", "PATCH", {"is_vip": new_v})
+        if new_v:
+            sb_req("user_notifications", "POST", {"target_username": u, "sender_name": "الإدارة", "title": "👑 مبروك تفعيل VIP!", "body": "تم منحك عضوية VIP الذهبية بجميع امتيازاتها!"})
         bot.send_message(ADMIN_ID, f"✅ تم {'منح 👑 VIP' if new_v else 'سحب VIP'} للطالب `{u}`", parse_mode="Markdown")
     else:
         bot.send_message(ADMIN_ID, f"❌ اليوزر `{u}` غير موجود!", parse_mode="Markdown")
+
+def do_gift(msg):
+    parts = [p.strip() for p in msg.text.split("|")]
+    if len(parts) < 3:
+        bot.send_message(ADMIN_ID, "❌ الصيغة: `اليوزر | العملات | النقاط`")
+        return
+    u = parts[0].lstrip("@").lower()
+    coins, pts = int(parts[1]), int(parts[2])
+    st, res = sb_req(f"students?username=eq.{urllib.parse.quote(u)}")
+    if st == 200 and res:
+        new_c = (res[0].get("loli_coins") or 0) + coins
+        new_p = (res[0].get("points") or 0) + pts
+        sb_req(f"students?username=eq.{urllib.parse.quote(u)}", "PATCH", {"loli_coins": new_c, "points": new_p})
+        sb_req("user_notifications", "POST", {"target_username": u, "sender_name": "المطور صبري", "title": "🎁 مكافأة خاصة لك!", "body": f"حصلت على +{coins} عملة لولي و +{pts} نقطة XP!"})
+        bot.send_message(ADMIN_ID, f"✅ تم إرسال المكافأة للطالب `{u}` بنجاح!", parse_mode="Markdown")
+    else:
+        bot.send_message(ADMIN_ID, "❌ اليوزر غير موجود!")
+
+def do_notif(msg):
+    parts = [p.strip() for p in msg.text.split("|")]
+    if len(parts) < 3:
+        return
+    u = parts[0].lstrip("@").lower()
+    sb_req("user_notifications", "POST", {"target_username": u, "sender_name": "المطور صبري", "title": parts[1], "body": parts[2]})
+    bot.send_message(ADMIN_ID, f"🔔 تم إرسال الإشعار إلى `{u}`!", parse_mode="Markdown")
 
 def do_ban(msg):
     u = msg.text.strip().lstrip("@").lower()
@@ -281,10 +348,8 @@ def do_ban(msg):
 
 def do_comp(msg):
     parts = [p.strip() for p in msg.text.split("|")]
-    title = parts[0]
-    spec = parts[1] if len(parts) > 1 else APP_SPECS[0]
-    sb_req("app_config?id=eq.1", "PATCH", {"comp_title": title, "comp_specialty": spec})
-    bot.send_message(ADMIN_ID, f"🔥 تم إطلاق المنافسة النارية:\n**{title}** ({spec})", parse_mode="Markdown")
+    sb_req("app_config?id=eq.1", "PATCH", {"comp_title": parts[0], "comp_specialty": parts[1] if len(parts) > 1 else APP_SPECS[0]})
+    bot.send_message(ADMIN_ID, f"🔥 تم إطلاق المنافسة النارية: **{parts[0]}**", parse_mode="Markdown")
 
 def do_topic(msg):
     sb_req("discussions", "POST", {"username": "admin", "full_name": "المطور صبري", "is_vip": True, "message": msg.text.strip(), "is_admin_topic": True})
@@ -294,18 +359,5 @@ def do_ann(msg):
     sb_req("app_config?id=eq.1", "PATCH", {"announcement": msg.text.strip()})
     bot.send_message(ADMIN_ID, "📢 تم تحديث الإعلان العاجل في التطبيق!")
 
-
-@bot.message_handler(commands=["reply"])
-def reply_student(msg):
-    if msg.chat.id != ADMIN_ID: return
-    parts = msg.text.split(" ", 2)
-    if len(parts) < 3:
-        bot.send_message(ADMIN_ID, "الصيغة: `/reply اليوزر نص_الرد`", parse_mode="Markdown")
-        return
-    u, txt = parts[1].strip().lstrip("@").lower(), parts[2].strip()
-    sb_req("support_chat", "POST", {"username": u, "full_name": "المطور صبري", "sender_role": "admin", "message": txt})
-    sb_req("user_notifications", "POST", {"target_username": u, "sender_name": "المطور صبري", "title": "💬 رد جديد من المطور!", "body": txt})
-    bot.send_message(ADMIN_ID, f"✅ تم إرسال ردك وحفظه في محادثة الطالب `{u}`!", parse_mode="Markdown")
-
-print("✅ بوت صبري المربوط بالتخصصات الدقيقة يعمل...")
+print("✅ بوت صبري v2.0 الشامل يعمل ومتصل بجميع ميزات التطبيق...")
 bot.infinity_polling(skip_pending=True)
