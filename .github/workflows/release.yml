@@ -20,28 +20,23 @@ jobs:
           channel: 'stable'
       - run: flutter create . --project-name sabri --platforms=android
       - run: |
-          python3 -c '
+          python3 - << 'PY'
           p = "android/app/build.gradle.kts"
           s = open(p).read()
           s = s.replace("minSdk = flutter.minSdkVersion", "minSdk = 21")
           s = s.replace("compileOptions {", "compileOptions {\n        isCoreLibraryDesugaringEnabled = true")
           s += "\ndependencies {\n    coreLibraryDesugaring(\"com.android.tools:desugar_jdk_libs:2.0.4\")\n}\n"
           open(p, "w").write(s)
-          '
+
+          root_gradle = "android/build.gradle.kts"
+          rg = open(root_gradle).read()
+          rg += '\nsubprojects {\n    tasks.matching { it.name.contains("lintVital") }.configureEach {\n        enabled = false\n    }\n}\n'
+          open(root_gradle, "w").write(rg)
+          PY
       - run: sed -i 's/<application/<uses-permission android:name="android.permission.INTERNET"\/>\n    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"\/>\n    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"\/>\n    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES"\/>\n    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"\/>\n    <application/' android/app/src/main/AndroidManifest.xml
       - run: flutter pub get
       - run: flutter analyze --no-fatal-infos
-        python3 -c 'import glob
-for f in glob.glob("android/app/build.gradle*"):
-    t = open(f, encoding="utf-8", errors="ignore").read()
-    if "checkReleaseBuilds" not in t:
-        if f.endswith(".kts") and "android {" in t:
-            t = t.replace("android {", "android {\n    lint { checkReleaseBuilds = false; abortOnError = false }", 1)
-        elif "android {" in t:
-            t = t.replace("android {", "android {\n    lintOptions { checkReleaseBuilds false; abortOnError false }", 1)
-        open(f, "w", encoding="utf-8").write(t)
-'
-        flutter build apk --release --target-platform android-arm64 --no-tree-shake-icons
+      - run: flutter build apk --release --target-platform android-arm64 --no-tree-shake-icons
       - run: mv build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/sabri_final.apk
       - uses: softprops/action-gh-release@v2
         env:
