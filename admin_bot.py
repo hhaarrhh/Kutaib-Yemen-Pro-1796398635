@@ -300,7 +300,7 @@ def save_question_step(msg):
             opts.append(opt)
     rows = []
     for s in temp_data.get("q_specs", ["الذكاء الاصطناعي والأمن السيبراني"]):
-        rows.append({"specialty": s, "question_text": q_txt, "options": opts, "correct_index": correct_idx})
+        rows.append({"specialty": s, "q_type": "mcq", "question_text": q_txt, "options": opts, "correct_index": correct_idx})
     st, res = sb_req("questions", "POST", rows)
     if st in (200, 201):
         bot.send_message(ADMIN_ID, f"✅ **تم نشر السؤال في ({len(rows)}) قسم!**", parse_mode="Markdown")
