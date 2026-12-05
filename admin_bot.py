@@ -57,6 +57,12 @@ def sb_req(path, method="GET", data=None):
         with urllib.request.urlopen(req, timeout=12) as resp:
             txt = resp.read().decode("utf-8")
             return resp.status, (json.loads(txt) if txt else [])
+    except urllib.error.HTTPError as e:
+        err_body = e.read().decode("utf-8", errors="ignore")
+        return e.code, f"{e} -> {err_body}"
+    except urllib.error.HTTPError as e:
+        err_body = e.read().decode("utf-8", errors="ignore")
+        return e.code, f"{e} -> {err_body}"
     except Exception as e:
         return 500, str(e)
 
@@ -293,9 +299,8 @@ def save_question_step(msg):
         else:
             opts.append(opt)
     rows = []
-    for u in temp_data.get("q_unis", ["جامعة إب"]):
-        for s in temp_data.get("q_specs", ["الذكاء الاصطناعي والأمن السيبراني"]):
-            rows.append({"university": u, "specialty": s, "question_text": q_txt, "options": opts, "correct_index": correct_idx})
+    for s in temp_data.get("q_specs", ["الذكاء الاصطناعي والأمن السيبراني"]):
+        rows.append({"specialty": s, "question_text": q_txt, "options": opts, "correct_index": correct_idx})
     st, res = sb_req("questions", "POST", rows)
     if st in (200, 201):
         bot.send_message(ADMIN_ID, f"✅ **تم نشر السؤال في ({len(rows)}) قسم!**", parse_mode="Markdown")
