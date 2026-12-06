@@ -25,10 +25,10 @@ import urllib.request
 import urllib.parse
 import json
 
-TOKEN = "REMOVED_TOKEN"
-ADMIN_ID = 6273428309
+TOKEN = os.getenv("TOKEN") or os.getenv("BOT_TOKEN") or ""
+ADMIN_ID = int(os.getenv("ADMIN_TELEGRAM_ID") or os.getenv("ADMIN_ID") or "6273428309")
 SB_URL = "https://wrvgzszymptkksbwtlpc.supabase.co"
-SB_KEY = "sb_secret_5mUWcMCOqFJcUizvm3Dn2Q_iqpP9nPe"
+SB_KEY = os.getenv("SB_KEY") or os.getenv("SUPABASE_KEY") or ""
 
 bot = telebot.TeleBot(TOKEN)
 temp_data = {}
