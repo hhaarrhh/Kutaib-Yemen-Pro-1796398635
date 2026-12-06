@@ -368,4 +368,30 @@ def do_ann(msg):
     bot.send_message(ADMIN_ID, "📢 تم تحديث الإعلان العاجل في التطبيق!")
 
 print("✅ بوت صبري v2.0 الشامل يعمل ومتصل بجميع ميزات التطبيق...")
+import threading, time
+
+def watch_support_messages():
+    last_id = 0
+    _, init_msgs = sb_req("support_chat?sender_role=eq.student&order=id.desc&limit=1")
+    if isinstance(init_msgs, list) and init_msgs:
+        last_id = init_msgs[0].get("id", 0)
+    while True:
+        try:
+            time.sleep(15)
+            _, new_msgs = sb_req(f"support_chat?sender_role=eq.student&id=gt.{last_id}&order=id.asc")
+            if isinstance(new_msgs, list) and new_msgs:
+                for m in new_msgs:
+                    last_id = max(last_id, m.get("id", 0))
+                    txt = (
+                        f"📩 **رسالة دعم جديدة من التطبيق!**\n"
+                        f"👤 الطالب: **{m.get('full_name')}** (`{m.get('username')}`)\n"
+                        f"💬 الرسالة: {m.get('message')}\n\n"
+                        f"للرد المباشر انسخ وأرسل:\n`/reply {m.get('username')} ردك هنا`"
+                    )
+                    bot.send_message(ADMIN_ID, txt, parse_mode="Markdown")
+        except Exception:
+            pass
+
+threading.Thread(target=watch_support_messages, daemon=True).start()
+
 bot.infinity_polling(skip_pending=True)
