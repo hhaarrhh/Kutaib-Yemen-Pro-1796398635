@@ -3,7 +3,6 @@ on:
   push:
     branches: [ main ]
   workflow_dispatch:
-
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -19,7 +18,7 @@ jobs:
       - run: flutter create . --project-name sabri --platforms=android
       - run: sed -i 's/<application/<uses-permission android:name="android.permission.INTERNET"\/>\n    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"\/>\n    <application/' android/app/src/main/AndroidManifest.xml
       - run: flutter pub get
-      - name: Harden Android Gradle Configuration
+      - name: Harden Gradle
         run: |
           python3 -c '
           import os, re
