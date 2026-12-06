@@ -246,13 +246,18 @@ def cb(c):
 
         elif d == "toggle_lock":
             st, cfg = sb_req("app_config?id=eq.1")
-            if st != 200 or not isinstance(cfg, list) or not cfg:
+            if not _sb_ok(st):
                 bot.send_message(ADMIN_ID, f"⚠️ تعذر قراءة app_config ({st}): {cfg}")
             else:
-                cur = bool(cfg[0].get("is_locked", False))
-                pst, pres = sb_req("app_config?id=eq.1", "PATCH", {"is_locked": not cur})
-                if pst in (200, 204):
-                    bot.send_message(ADMIN_ID, f"✅ التطبيق الآن: {'مقفل للصيانة 🔒' if not cur else 'مفتوح للطلاب 🔓'}")
+                has_row = isinstance(cfg, list) and len(cfg) > 0
+                cur = bool(cfg[0].get("is_locked", False)) if has_row else False
+                new_val = not cur
+                if has_row:
+                    pst, pres = sb_req("app_config?id=eq.1", "PATCH", {"is_locked": new_val})
+                else:
+                    pst, pres = sb_req("app_config", "POST", {"id": 1, "is_locked": new_val})
+                if _sb_ok(pst):
+                    bot.send_message(ADMIN_ID, f"✅ التطبيق الآن: {'مقفل للصيانة 🔒' if new_val else 'مفتوح للطلاب 🔓'}")
                 else:
                     bot.send_message(ADMIN_ID, f"⚠️ فشل تحديث القفل ({pst}): {pres}")
 
