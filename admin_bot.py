@@ -59,7 +59,7 @@ def _clean_headers(h):
 def sb_req(path, method="GET", data=None):
     url = f"{SB_URL}/rest/v1/{path}"
     headers = {
-        "apikey": _clean_str(SB_KEY),
+        "apikey":_clean_str( _clean_str(SB_KEY)),
         "Authorization": _clean_str(f"Bearer {SB_KEY)}",
         "Content-Type": "application/json",
         "Prefer": "return=representation"
