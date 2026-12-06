@@ -19,11 +19,23 @@ jobs:
       - run: flutter create . --project-name sabri --platforms=android
       - run: sed -i 's/<application/<uses-permission android:name="android.permission.INTERNET"\/>\n    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"\/>\n    <application/' android/app/src/main/AndroidManifest.xml
       - run: flutter pub get
-            - name: Enable Desugaring
+      - name: Enable Core Library Desugaring
         run: |
-          find android -name "build.gradle*" -exec sed -i "s/compileOptions {/compileOptions { coreLibraryDesugaringEnabled true;/g" {} +
-          find android -name "build.gradle.kts" -exec sed -i "s/coreLibraryDesugaringEnabled true;/isCoreLibraryDesugaringEnabled = true;/g" {} +
-          find android -name "build.gradle*" -exec sed -i "s/dependencies {/dependencies { coreLibraryDesugaring('com.android.tools:desugar_jdk_libs:2.1.4');/g" {} +
+          python3 -c '
+          import os
+          if os.path.exists("android/app/build.gradle.kts"):
+              p = "android/app/build.gradle.kts"
+              c = open(p).read()
+              c = c.replace("compileOptions {", "compileOptions {\n        isCoreLibraryDesugaringEnabled = true")
+              c += "\ndependencies {\n    coreLibraryDesugaring(\"com.android.tools:desugar_jdk_libs:2.1.4\")\n}\n"
+              open(p, "w").write(c)
+          elif os.path.exists("android/app/build.gradle"):
+              p = "android/app/build.gradle"
+              c = open(p).read()
+              c = c.replace("compileOptions {", "compileOptions {\n        coreLibraryDesugaringEnabled true")
+              c += "\ndependencies {\n    coreLibraryDesugaring '\''com.android.tools:desugar_jdk_libs:2.1.4'\''\n}\n"
+              open(p, "w").write(c)
+          '
       - run: flutter build apk --release --target-platform android-arm64 --obfuscate --split-debug-info=build/debug-info --no-tree-shake-icons
       - uses: actions/upload-artifact@v4
         with:
