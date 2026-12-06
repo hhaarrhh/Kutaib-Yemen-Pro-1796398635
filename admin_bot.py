@@ -56,6 +56,13 @@ def _clean_headers(h):
         return h
     return {str(k): _clean_str(v) for k, v in h.items()}
 
+
+def _sb_ok(status):
+    try:
+        return 200 <= int(status) < 300
+    except Exception:
+        return False
+
 def sb_req(path, method="GET", data=None):
     url = f"{_clean_str(SB_URL).rstrip("/")}/rest/v1/{str(path).lstrip("/")}"
     headers = {
@@ -277,8 +284,11 @@ def del_items(msg):
         return
     item_id = parts[1]
     tbl = "books" if msg.text.startswith("/delbook") else ("questions" if msg.text.startswith("/delq") else "discussions")
-    sb_req(f"{tbl}?id=eq.{item_id}", "DELETE")
-    bot.send_message(ADMIN_ID, f"🗑️ تم حذف العنصر رقم `{item_id}` من `{tbl}` بنجاح!", parse_mode="Markdown")
+    dst, dres = sb_req(f"{tbl}?id=eq.{item_id}", "DELETE")
+    if _sb_ok(dst):
+        bot.send_message(ADMIN_ID, f"🗑️ تم حذف العنصر رقم `{item_id}` من `{tbl}` بنجاح!", parse_mode="Markdown")
+    else:
+        bot.send_message(ADMIN_ID, f"⚠️ فشل حذف العنصر رقم `{item_id}` من `{tbl}` ({dst}): {dres}")
 
 def book_title_step(msg):
     temp_data["book_title"] = msg.text.strip()
@@ -386,16 +396,25 @@ def do_ban(msg):
 
 def do_comp(msg):
     parts = [p.strip() for p in msg.text.split("|")]
-    sb_req("app_config?id=eq.1", "PATCH", {"comp_title": parts[0], "comp_specialty": parts[1] if len(parts) > 1 else APP_SPECS[0]})
-    bot.send_message(ADMIN_ID, f"🔥 تم إطلاق المنافسة النارية: **{parts[0]}**", parse_mode="Markdown")
+    pst, pres = sb_req("app_config?id=eq.1", "PATCH", {"comp_title": parts[0], "comp_specialty": parts[1] if len(parts) > 1 else APP_SPECS[0]})
+    if _sb_ok(pst):
+        bot.send_message(ADMIN_ID, f"🔥 تم إطلاق المنافسة النارية: **{parts[0]}**", parse_mode="Markdown")
+    else:
+        bot.send_message(ADMIN_ID, f"⚠️ فشل إطلاق المنافسة ({pst}): {pres}")
 
 def do_topic(msg):
-    sb_req("discussions", "POST", {"username": "admin", "full_name": "المطور صبري", "is_vip": True, "message": msg.text.strip(), "is_admin_topic": True})
-    bot.send_message(ADMIN_ID, "📌 تم تثبيت سؤال المناقشة في التطبيق!")
+    pst, pres = sb_req("discussions", "POST", {"username": "admin", "full_name": "المطور صبري", "is_vip": True, "message": msg.text.strip(), "is_admin_topic": True})
+    if _sb_ok(pst):
+        bot.send_message(ADMIN_ID, "📌 تم تثبيت سؤال المناقشة في التطبيق!")
+    else:
+        bot.send_message(ADMIN_ID, f"⚠️ فشل تثبيت سؤال المناقشة ({pst}): {pres}")
 
 def do_ann(msg):
-    sb_req("app_config?id=eq.1", "PATCH", {"announcement": msg.text.strip()})
-    bot.send_message(ADMIN_ID, "📢 تم تحديث الإعلان العاجل في التطبيق!")
+    pst, pres = sb_req("app_config?id=eq.1", "PATCH", {"announcement": msg.text.strip()})
+    if _sb_ok(pst):
+        bot.send_message(ADMIN_ID, "📢 تم تحديث الإعلان العاجل في التطبيق!")
+    else:
+        bot.send_message(ADMIN_ID, f"⚠️ فشل تحديث الإعلان العاجل ({pst}): {pres}")
 
 print("✅ بوت صبري v2.0 الشامل يعمل ومتصل بجميع ميزات التطبيق...")
 import threading, time
