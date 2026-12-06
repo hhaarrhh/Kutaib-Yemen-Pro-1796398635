@@ -43,6 +43,10 @@ APP_SPECS = [
     "هندسة البرمجيات ونظم المعلومات"
 ]
 
+
+def _clean_hdr_val(val):
+    return "".join(str(val or "").splitlines()).strip()
+
 def sb_req(path, method="GET", data=None):
     url = f"{SB_URL}/rest/v1/{path}"
     headers = {
