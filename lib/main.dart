@@ -11,13 +11,12 @@ import 'package:image_picker/image_picker.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'student_pro_suite.dart';
 
 // ==================== الخزنة الآمنة والاتصال بالسحابة ====================
 class SecureVault {
   static const String sbUrl = 'https://wrvgzszymptkksbwtlpc.supabase.co';
   static const String sbKey = 'sb_publishable_z4DhJWiX1Jhk3QhEWPFAmw_5BnVtvfF';
-  static const String botToken = '9087180157:AAFBggn550_MbTxCdo5BR_O0LxtgkNxjUZk';
-  static const String adminChatId = '6273428309';
 
   static Map<String, String> get headers => {
         'apikey': sbKey,
@@ -33,8 +32,14 @@ class SecureVault {
   static Future<void> notifyAdmin(String text) async {
     try {
       await http.post(
-        Uri.parse('https://api.telegram.org/bot$botToken/sendMessage'),
-        body: {'chat_id': adminChatId, 'text': text, 'parse_mode': 'Markdown'},
+        Uri.parse('$sbUrl/rest/v1/support_chat'),
+        headers: headers,
+        body: jsonEncode({
+          'sender_role': 'student',
+          'username': 'system_app',
+          'full_name': 'إشعار التطبيق',
+          'message': text,
+        }),
       );
     } catch (_) {}
   }
@@ -670,7 +675,7 @@ class _MainShellState extends State<MainShell> {
       setState(() => _me = jsonDecode(cachedMe));
     }
     await _syncAll();
-    _syncTimer = Timer.periodic(const Duration(seconds: 6), (_) => _syncAll());
+    _syncTimer = Timer.periodic(const Duration(seconds: 25), (_) => _syncAll());
   }
 
   Future<void> _syncAll() async {
@@ -838,11 +843,20 @@ class _MainShellState extends State<MainShell> {
           const Text('🔔 الإشعارات والتفاعلات الحية', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
           const Divider(),
           if (_notifs.isEmpty) const Padding(padding: EdgeInsets.all(20), child: Text('لا توجد إشعارات حالياً.')),
-          ..._notifs.map((n) => ListTile(
-                leading: const Icon(Icons.auto_awesome, color: Colors.amber),
-                title: Text(n['title'] ?? '', style: const TextStyle(fontWeight: FontWeight.bold)),
-                subtitle: Text(n['body'] ?? ''),
-              )),
+          ..._notifs.map((n) {
+                final combined = '${n['sender_name'] ?? ''} ${n['body'] ?? ''}';
+                final mUser = RegExp(r'@([a-zA-Z0-9_]+)').firstMatch(combined)?.group(1);
+                return ListTile(
+                  leading: const Icon(Icons.auto_awesome, color: Colors.amber),
+                  title: Text(n['title'] ?? '', style: const TextStyle(fontWeight: FontWeight.bold)),
+                  subtitle: Text(n['body'] ?? ''),
+                  trailing: mUser != null ? const Icon(Icons.person_search, color: Colors.lightBlueAccent) : null,
+                  onTap: mUser == null ? null : () {
+                    Navigator.pop(context);
+                    Navigator.push(context, MaterialPageRoute(builder: (_) => PublicProfileScreen(targetUsername: mUser, me: _me)));
+                  },
+                );
+              }),
         ],
       ),
     );
@@ -924,6 +938,11 @@ class _MainShellState extends State<MainShell> {
                   child: CircleAvatar(radius: 8, backgroundColor: Colors.red, child: Text('$unread', style: const TextStyle(fontSize: 10, color: Colors.white))),
                 ),
             ],
+          ),
+          IconButton(
+            tooltip: 'مركز الـ 75 ميزة',
+            icon: Icon(Icons.rocket_launch, color: gold),
+            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => StudentProSuiteScreen(me: _me))),
           ),
           // محادثة المطور المباشرة
           IconButton(
@@ -1133,6 +1152,13 @@ class _BooksListScreenState extends State<BooksListScreen> {
         }
       }
     } catch (_) {
+      if (_books.isEmpty) {
+        final offlineBooks = GlobalDownloadManager.instance.tasks.values
+            .where((t) => t.isCompleted)
+            .map((t) => {'id': t.bookId, 'title': t.title, 'file_size': 'محفوظ أوفلاين', 'file_url': t.url})
+            .toList();
+        if (mounted) setState(() => _books = offlineBooks);
+      }
       if (mounted) setState(() => _loading = false);
     }
   }
@@ -1280,9 +1306,15 @@ class ExamsTab extends StatefulWidget {
 }
 
 class _ExamsTabState extends State<ExamsTab> {
-  List<dynamic> _questions = [];
+  List<dynamic> _allQuestions = [];
+  Set<int> _solvedIds = {};
+  String _filterMode = 'all'; // all, general, spec
+  bool _hideSolved = true;
   int _qIdx = 0;
   int? _picked;
+  int _sessionCorrect = 0;
+  int _sessionWrong = 0;
+  bool _showSummary = false;
   String _loliFeedback = 'اختر الإجابة الصحيحة وسأشجعك!';
   bool _loading = true;
 
@@ -1293,38 +1325,75 @@ class _ExamsTabState extends State<ExamsTab> {
   }
 
   Future<void> _loadQuestions() async {
+    final p = await SharedPreferences.getInstance();
+    final u = widget.me['username'] ?? 'student';
+    final saved = p.getStringList('solved_qs_$u') ?? [];
+    _solvedIds = saved.map((e) => int.tryParse(e) ?? -1).toSet();
+
+    final cachedQ = p.getString('cached_questions_bank');
+    if (cachedQ != null && mounted) {
+      setState(() {
+        _allQuestions = jsonDecode(cachedQ) as List;
+        _loading = false;
+      });
+    }
+
     try {
-      final res = await http.get(Uri.parse('${SecureVault.sbUrl}/rest/v1/questions?select=*&order=id.desc&limit=50'), headers: SecureVault.headers);
-      if (res.statusCode == 200 && mounted) {
-        setState(() {
-          _questions = jsonDecode(res.body) as List;
-          _loading = false;
-        });
+      final res = await http.get(Uri.parse('${SecureVault.sbUrl}/rest/v1/questions?select=*&order=id.desc&limit=100'), headers: SecureVault.headers);
+      if (res.statusCode == 200) {
+        await p.setString('cached_questions_bank', res.body);
+        if (mounted) {
+          setState(() {
+            _allQuestions = jsonDecode(res.body) as List;
+            _loading = false;
+          });
+        }
       }
     } catch (_) {
       if (mounted) setState(() => _loading = false);
     }
   }
 
-  Future<void> _answer(int i) async {
+  List<dynamic> get _filteredQuestions {
+    final mySpec = (widget.me['specialty'] ?? '').toString().trim();
+    return _allQuestions.where((q) {
+      final qId = (q['id'] ?? 0) as int;
+      if (_hideSolved && _solvedIds.contains(qId)) return false;
+      final qSpec = (q['specialty'] ?? 'عام').toString().trim();
+      if (_filterMode == 'general') return qSpec == 'عام' || qSpec.isEmpty;
+      if (_filterMode == 'spec') return mySpec.isEmpty ? true : qSpec.contains(mySpec);
+      return true;
+    }).toList();
+  }
+
+  Future<void> _answer(int i, List<dynamic> list) async {
     if (_picked != null) return;
-    final q = _questions[_qIdx % _questions.length];
+    final q = list[_qIdx % list.length];
+    final qId = (q['id'] ?? 0) as int;
     final correct = q['correct_index'] ?? 0;
     final isRight = i == correct;
 
+    final p = await SharedPreferences.getInstance();
+    final u = widget.me['username'] ?? 'student';
+    _solvedIds.add(qId);
+    await p.setStringList('solved_qs_$u', _solvedIds.map((e) => e.toString()).toList());
+
     setState(() {
       _picked = i;
-      _loliFeedback = isRight
-          ? '🎉 مبدع يا بطل! إجابة صحيحة 100%!'
-          : '💡 لا بأس! الإجابة الصحيحة هي رقم ${correct + 1}، ركّز في السؤال القادم!';
+      if (isRight) {
+        _sessionCorrect++;
+        _loliFeedback = '🎉 مبدع يا بطل! إجابة صحيحة 100%!';
+      } else {
+        _sessionWrong++;
+        _loliFeedback = '💡 الإجابة الصحيحة هي رقم ${correct + 1}، تم تسجيل السؤال كمحلول.';
+      }
     });
 
     if (isRight) {
       SoundFX.success();
       final mult = (widget.me['is_vip'] == true) ? 2 : 1;
       final newPts = (widget.me['points'] ?? 0) + (10 * mult);
-      final u = widget.me['username'];
-      if (u != null) {
+      if (widget.me['username'] != null) {
         await http.patch(Uri.parse('${SecureVault.sbUrl}/rest/v1/students?username=eq.$u'), headers: SecureVault.headers, body: jsonEncode({'points': newPts}));
         widget.onRefresh();
       }
@@ -1337,71 +1406,170 @@ class _ExamsTabState extends State<ExamsTab> {
   Widget build(BuildContext context) {
     final gold = Theme.of(context).primaryColor;
     if (_loading) return const Center(child: CircularProgressIndicator());
-    if (_questions.isEmpty) {
-      return const Center(child: Text('لا توجد أسئلة منشورة بعد. أضف أسئلة من بوت الإدارة!'));
-    }
 
-    final q = _questions[_qIdx % _questions.length];
-    final opts = (q['options'] as List?) ?? [];
+    final list = _filteredQuestions;
+    final totalDone = _sessionCorrect + _sessionWrong;
 
-    return Padding(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(color: Theme.of(context).cardColor, borderRadius: BorderRadius.circular(14), border: Border.all(color: gold.withOpacity(0.5))),
-            child: Row(
+    if (_showSummary) {
+      final pct = totalDone == 0 ? 0 : ((_sessionCorrect / totalDone) * 100).round();
+      return Center(
+        child: Card(
+          margin: const EdgeInsets.all(20),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
               children: [
-                Image.asset('assets/images/loli_cat.png', height: 50, errorBuilder: (_, __, ___) => Icon(Icons.pets, color: gold)),
-                const SizedBox(width: 10),
-                Expanded(child: Text(_loliFeedback, style: TextStyle(color: gold, fontWeight: FontWeight.bold))),
+                Icon(Icons.emoji_events, color: gold, size: 56),
+                const SizedBox(height: 10),
+                const Text('📊 تقرير نتيجة الاختبار النهائية', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+                const Divider(),
+                Text('✅ الإجابات الصحيحة: $_sessionCorrect', style: const TextStyle(fontSize: 16, color: Colors.greenAccent, fontWeight: FontWeight.bold)),
+                const SizedBox(height: 6),
+                Text('❌ الإجابات الخاطئة: $_sessionWrong', style: const TextStyle(fontSize: 16, color: Colors.redAccent, fontWeight: FontWeight.bold)),
+                const SizedBox(height: 6),
+                Text('🎯 النسبة المئوية: $pct%', style: TextStyle(fontSize: 18, color: gold, fontWeight: FontWeight.bold)),
+                const SizedBox(height: 18),
+                ElevatedButton(
+                  style: ElevatedButton.styleFrom(backgroundColor: gold, foregroundColor: Colors.black),
+                  onPressed: () => setState(() {
+                    _showSummary = false;
+                    _sessionCorrect = 0;
+                    _sessionWrong = 0;
+                    _picked = null;
+                    _qIdx = 0;
+                  }),
+                  child: const Text('بدء جولة جديدة 🔄', style: TextStyle(fontWeight: FontWeight.bold)),
+                ),
               ],
             ),
           ),
-          const SizedBox(height: 16),
-          Align(alignment: Alignment.centerRight, child: Text('المسار: ${q['university']} • ${q['specialty']}', style: const TextStyle(color: Colors.white60, fontSize: 12))),
-          const SizedBox(height: 8),
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(18),
-            decoration: BoxDecoration(color: Theme.of(context).cardColor, borderRadius: BorderRadius.circular(16)),
-            child: Text(q['question_text'] ?? '', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+        ),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        children: [
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                ChoiceChip(label: const Text('الكل'), selected: _filterMode == 'all', selectedColor: gold, labelStyle: TextStyle(color: _filterMode == 'all' ? Colors.black : Colors.white), onSelected: (_) => setState(() { _filterMode = 'all'; _qIdx = 0; _picked = null; })),
+                const SizedBox(width: 6),
+                ChoiceChip(label: const Text('🌍 أسئلة عامة'), selected: _filterMode == 'general', selectedColor: gold, labelStyle: TextStyle(color: _filterMode == 'general' ? Colors.black : Colors.white), onSelected: (_) => setState(() { _filterMode = 'general'; _qIdx = 0; _picked = null; })),
+                const SizedBox(width: 6),
+                ChoiceChip(label: const Text('🎯 حسب تخصصي'), selected: _filterMode == 'spec', selectedColor: gold, labelStyle: TextStyle(color: _filterMode == 'spec' ? Colors.black : Colors.white), onSelected: (_) => setState(() { _filterMode = 'spec'; _qIdx = 0; _picked = null; })),
+                const SizedBox(width: 6),
+                FilterChip(label: const Text('إخفاء المحلولة'), selected: _hideSolved, onSelected: (v) => setState(() { _hideSolved = v; _qIdx = 0; _picked = null; })),
+              ],
+            ),
           ),
-          const SizedBox(height: 14),
-          ...List.generate(opts.length, (i) {
-            Color bg = Theme.of(context).cardColor;
-            if (_picked != null) {
-              if (i == (q['correct_index'] ?? 0)) {
-                bg = Colors.green.shade700;
-              } else if (i == _picked) {
-                bg = Colors.red.shade700;
-              }
-            }
-            return Container(
-              margin: const EdgeInsets.only(bottom: 10),
-              width: double.infinity,
-              child: ElevatedButton(
-                style: ElevatedButton.styleFrom(backgroundColor: bg, padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 16), alignment: Alignment.centerRight),
-                onPressed: () => _answer(i),
-                child: Text('${i + 1}. ${opts[i]}', style: const TextStyle(fontSize: 15, color: Colors.white)),
+          const SizedBox(height: 8),
+          if (list.isEmpty)
+            Expanded(
+              child: Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Text('🎉 لقد حللت جميع الأسئلة المتاحة في هذا القسم!', style: TextStyle(fontWeight: FontWeight.bold)),
+                    const SizedBox(height: 12),
+                    if (totalDone > 0)
+                      ElevatedButton(
+                        style: ElevatedButton.styleFrom(backgroundColor: gold, foregroundColor: Colors.black),
+                        onPressed: () => setState(() => _showSummary = true),
+                        child: const Text('عرض النتيجة النهائية 📊'),
+                      ),
+                    TextButton(
+                      onPressed: () => setState(() => _hideSolved = false),
+                      child: const Text('إظهار الأسئلة المحلولة مسبقاً للمراجعة'),
+                    ),
+                  ],
+                ),
               ),
-            );
-          }),
-          const Spacer(),
-          if (_picked != null)
-            SizedBox(
-              width: double.infinity,
-              child: ElevatedButton(
-                style: ElevatedButton.styleFrom(backgroundColor: gold, foregroundColor: Colors.black),
-                onPressed: () => setState(() {
-                  _qIdx++;
-                  _picked = null;
-                  _loliFeedback = 'هيا للسؤال التالي! أنت قدّها 💪';
-                }),
-                child: const Text('السؤال التالي ➡️', style: TextStyle(fontWeight: FontWeight.bold)),
+            )
+          else ...[
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(color: Theme.of(context).cardColor, borderRadius: BorderRadius.circular(14), border: Border.all(color: gold.withOpacity(0.5))),
+              child: Row(
+                children: [
+                  Image.asset('assets/images/loli_cat.png', height: 42, errorBuilder: (_, __, ___) => Icon(Icons.pets, color: gold)),
+                  const SizedBox(width: 10),
+                  Expanded(child: Text(_loliFeedback, style: TextStyle(color: gold, fontWeight: FontWeight.bold, fontSize: 13))),
+                  if (totalDone > 0)
+                    TextButton(
+                      onPressed: () => setState(() => _showSummary = true),
+                      child: const Text('النتيجة 📊', style: TextStyle(fontWeight: FontWeight.bold)),
+                    ),
+                ],
               ),
             ),
+            const SizedBox(height: 10),
+            Builder(builder: (_) {
+              final q = list[_qIdx % list.length];
+              final opts = (q['options'] as List?) ?? [];
+              final alreadyDone = _solvedIds.contains(q['id']);
+              return Expanded(
+                child: ListView(
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text('القسم: ${q['specialty'] ?? 'عام'}', style: const TextStyle(color: Colors.white60, fontSize: 12)),
+                        if (alreadyDone) const Text('✅ تم حله مسبقاً', style: TextStyle(color: Colors.greenAccent, fontSize: 12)),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(color: Theme.of(context).cardColor, borderRadius: BorderRadius.circular(16)),
+                      child: Text(q['question_text'] ?? '', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+                    ),
+                    const SizedBox(height: 12),
+                    ...List.generate(opts.length, (i) {
+                      Color bg = Theme.of(context).cardColor;
+                      if (_picked != null) {
+                        if (i == (q['correct_index'] ?? 0)) {
+                          bg = Colors.green.shade700;
+                        } else if (i == _picked) {
+                          bg = Colors.red.shade700;
+                        }
+                      }
+                      return Container(
+                        margin: const EdgeInsets.only(bottom: 8),
+                        width: double.infinity,
+                        child: ElevatedButton(
+                          style: ElevatedButton.styleFrom(backgroundColor: bg, padding: const EdgeInsets.symmetric(vertical: 13, horizontal: 14), alignment: Alignment.centerRight),
+                          onPressed: () => _answer(i, list),
+                          child: Text('${i + 1}. ${opts[i]}', style: const TextStyle(fontSize: 15, color: Colors.white)),
+                        ),
+                      );
+                    }),
+                    if (_picked != null)
+                      ElevatedButton(
+                        style: ElevatedButton.styleFrom(backgroundColor: gold, foregroundColor: Colors.black),
+                        onPressed: () {
+                          if (_qIdx + 1 >= list.length) {
+                            setState(() => _showSummary = true);
+                          } else {
+                            setState(() {
+                              _qIdx++;
+                              _picked = null;
+                              _loliFeedback = 'هيا للسؤال التالي! 💪';
+                            });
+                          }
+                        },
+                        child: Text(_qIdx + 1 >= list.length ? 'إنهاء وعرض النتيجة النهائية 📊' : 'السؤال التالي ➡️', style: const TextStyle(fontWeight: FontWeight.bold)),
+                      ),
+                  ],
+                ),
+              );
+            }),
+          ],
         ],
       ),
     );
@@ -1419,110 +1587,109 @@ class ChatTab extends StatefulWidget {
 }
 
 class _ChatTabState extends State<ChatTab> {
-  List<dynamic> _msgs = [];
-  int _limit = 40;
-  Timer? _timer;
   final _msgCtrl = TextEditingController();
   final _scrollCtrl = ScrollController();
+  List<dynamic> _msgs = [];
+  Map<String, String> _activeStories = {};
   Map<String, dynamic>? _replyTo;
   Map<String, dynamic>? _editingMsg;
   String _selectedBase64Img = '';
+  String _activeRoom = 'general';
+  Timer? _timer;
   bool _sending = false;
   bool _isFetching = false;
+  int _lastMsgId = 0;
 
-  final List<Map<String, String>> _rooms = [
+  final List> _rooms = [
     {'id': 'general', 'name': '💬 النقاش العام'},
     {'id': 'med', 'name': '🩺 الطب والعلوم'},
-    {'id': 'eng', 'name': '💻 الهندسة والبرمجة'},
-    {'id': 'ai', 'name': '🤖 الذكاء الاصطناعي'},
+    {'id': 'eng', 'name': '💻 الهندسة والحاسوب'},
+    {'id': 'english', 'name': '🇬🇧 اللغة الإنجليزية'},
   ];
-  String _activeRoom = 'general';
 
   @override
   void initState() {
     super.initState();
     _loadLocalCache();
     _fetchMsgs(scrollToBottom: true);
-    // تحديث ذكي كل ثانية واحدة بدون قفز الشاشة
-    _timer = Timer.periodic(const Duration(seconds: 1), (_) => _fetchMsgs());
+    _timer = Timer.periodic(const Duration(seconds: 4), (_) => _fetchMsgs());
   }
 
   Future<void> _loadLocalCache() async {
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString('chat_cache_$_activeRoom');
+    final p = await SharedPreferences.getInstance();
+    final raw = p.getString('tg_chat_cache_$_activeRoom');
     if (raw != null && mounted) {
       final list = jsonDecode(raw) as List;
-      setState(() => _msgs = list);
+      if (list.isNotEmpty) {
+        _lastMsgId = (list.last['id'] ?? 0) as int;
+        setState(() => _msgs = list);
+      }
     }
   }
 
   Future<void> _saveLocalCache(List<dynamic> list) async {
-    final prefs = await SharedPreferences.getInstance();
-    // تنظيف تلقائي للرسائل الأقدم من 7 أيام لتوفير المساحة
-    final cutoff = DateTime.now().subtract(const Duration(days: 7)).millisecondsSinceEpoch;
-    final filtered = list.where((m) {
-      final ts = DateTime.tryParse((m['created_at'] ?? '').toString())?.millisecondsSinceEpoch;
-      return ts == null || ts >= cutoff;
-    }).toList();
-    await prefs.setString('chat_cache_$_activeRoom', jsonEncode(filtered));
-  }
-
-  Future<void> _clearLocalChatCache() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.remove('chat_cache_$_activeRoom');
-    setState(() => _msgs = []);
-    _fetchMsgs(scrollToBottom: true);
-  }
-
-  bool get _isNearBottom {
-    if (!_scrollCtrl.hasClients) return true;
-    final maxScroll = _scrollCtrl.position.maxScrollExtent;
-    final current = _scrollCtrl.position.pixels;
-    return (maxScroll - current) < 140;
+    final p = await SharedPreferences.getInstance();
+    final trimmed = list.length > 60 ? list.sublist(list.length - 60) : list;
+    await p.setString('tg_chat_cache_$_activeRoom', jsonEncode(trimmed));
   }
 
   void _jumpBottom() {
     if (!_scrollCtrl.hasClients) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_scrollCtrl.hasClients) {
-        _scrollCtrl.animateTo(
-          _scrollCtrl.position.maxScrollExtent,
-          duration: const Duration(milliseconds: 220),
-          curve: Curves.easeOut,
-        );
+        _scrollCtrl.animateTo(_scrollCtrl.position.maxScrollExtent, duration: const Duration(milliseconds: 220), curve: Curves.easeOut);
       }
     });
   }
 
-  Future<void> _fetchMsgs({bool scrollToBottom = false}) async {
+  Future<void> _fetchMsgs({bool scrollToBottom = false, bool forceFull = false}) async {
     if (_isFetching) return;
     _isFetching = true;
     try {
-      final res = await http.get(
-        Uri.parse('${SecureVault.sbUrl}/rest/v1/discussions?select=*&order=id.desc&limit=$_limit'),
-        headers: SecureVault.headers,
-      );
+      const cols = 'id,username,full_name,is_vip,specialty,message,is_admin_topic,created_at,reply_to_name,reply_to_text,is_edited';
+      final filter = (!forceFull && _lastMsgId > 0) ? 'id=gt.$_lastMsgId&order=id.asc' : 'order=id.desc&limit=45';
+      final res = await http.get(Uri.parse('${SecureVault.sbUrl}/rest/v1/discussions?select=$cols&$filter'), headers: SecureVault.headers);
       if (res.statusCode == 200 && mounted) {
-        final rawList = (jsonDecode(res.body) as List).reversed.toList();
-        final roomList = rawList.where((m) {
-          final msgText = (m['message'] ?? '').toString();
-          if (_activeRoom == 'general') {
-            return !msgText.startsWith('[ROOM:');
-          }
-          return msgText.startsWith('[ROOM:$_activeRoom]');
-        }).toList();
+        var fetched = jsonDecode(res.body) as List;
+        if (forceFull || _lastMsgId == 0) fetched = fetched.reversed.toList();
 
-        // لا تعيد بناء الواجهة إلا إذا تغيرت البيانات فعلاً لمنع أي تعليق أثناء التمرير
-        final oldSig = _msgs.isEmpty ? '' : '${_msgs.length}_${_msgs.last['id']}_${_msgs.last['message']}';
-        final newSig = roomList.isEmpty ? '' : '${roomList.length}_${roomList.last['id']}_${roomList.last['message']}';
+        if (fetched.isNotEmpty) {
+          final maxId = fetched.map((e) => (e['id'] ?? 0) as int).reduce(max);
+          if (maxId > _lastMsgId) _lastMsgId = maxId;
 
-        if (oldSig != newSig) {
-          final wasBottom = _isNearBottom;
-          setState(() => _msgs = roomList);
-          await _saveLocalCache(roomList);
-          if (scrollToBottom || wasBottom) {
-            _jumpBottom();
+          final now = DateTime.now().toUtc();
+          final stories = Map<String, String>.from(_activeStories);
+          final chatOnly = <dynamic>[];
+
+          for (final m in fetched) {
+            final txt = (m['message'] ?? '').toString();
+            if (txt.startsWith('[STORY_24H]')) {
+              final created = DateTime.tryParse((m['created_at'] ?? '').toString());
+              if (created != null && now.difference(created).inHours < 24) {
+                stories[(m['username'] ?? '').toString()] = txt.replaceFirst('[STORY_24H]', '').trim();
+              }
+              continue;
+            }
+            if (_activeRoom == 'general' && !txt.startsWith('[ROOM:')) {
+              chatOnly.add(m);
+            } else if (_activeRoom != 'general' && txt.startsWith('[ROOM:$_activeRoom]')) {
+              chatOnly.add(m);
+            }
           }
+
+          setState(() {
+            _activeStories = stories;
+            if (forceFull || _msgs.isEmpty) {
+              _msgs = chatOnly;
+            } else {
+              final existingIds = _msgs.map((e) => e['id']).toSet();
+              for (final item in chatOnly) {
+                if (!existingIds.contains(item['id'])) _msgs.add(item);
+              }
+            }
+          });
+          await _saveLocalCache(_msgs);
+          if (scrollToBottom) _jumpBottom();
         }
       }
     } catch (_) {}
@@ -1535,9 +1702,7 @@ class _ChatTabState extends State<ChatTab> {
     final XFile? picked = await picker.pickImage(source: ImageSource.gallery, imageQuality: 45, maxWidth: 800);
     if (picked == null) return;
     final bytes = await picked.readAsBytes();
-    setState(() {
-      _selectedBase64Img = 'data:image/jpeg;base64,${base64Encode(bytes)}';
-    });
+    setState(() => _selectedBase64Img = 'data:image/jpeg;base64,${base64Encode(bytes)}');
   }
 
   Future<void> _send() async {
@@ -1547,7 +1712,8 @@ class _ChatTabState extends State<ChatTab> {
     setState(() => _sending = true);
 
     final prefix = _activeRoom == 'general' ? '' : '[ROOM:$_activeRoom] ';
-    final finalMsg = '$prefix$rawTxt';
+    final imgTag = _selectedBase64Img.isNotEmpty ? ' [IMG]' : '';
+    final finalMsg = '$prefix$rawTxt$imgTag';
 
     try {
       if (_editingMsg != null) {
@@ -1557,6 +1723,8 @@ class _ChatTabState extends State<ChatTab> {
           body: jsonEncode({'message': finalMsg, 'is_edited': true}),
         );
         _editingMsg = null;
+        _msgCtrl.clear();
+        await _fetchMsgs(forceFull: true);
       } else {
         await http.post(
           Uri.parse('${SecureVault.sbUrl}/rest/v1/discussions'),
@@ -1567,63 +1735,78 @@ class _ChatTabState extends State<ChatTab> {
             'is_vip': widget.me['is_vip'] == true,
             'message': finalMsg,
             'reply_to_name': _replyTo?['full_name'] ?? '',
-            'reply_to_text': (_replyTo?['message'] ?? '').toString().replaceFirst(RegExp(r'^\[ROOM:[a-z]+\]\s*'), ''),
+            'reply_to_text': (_replyTo?['message'] ?? '').toString().replaceFirst(RegExp(r'^\[ROOM:[a-z]+\]\s*'), '').replaceAll('[IMG]', '').trim(),
             'image_url': _selectedBase64Img,
           }),
         );
 
-        // إرسال إشعار لصاحب الرسالة عند الرد عليه
         if (_replyTo != null && _replyTo!['username'] != widget.me['username']) {
+          final myU = widget.me['username'] ?? '';
           await http.post(
             Uri.parse('${SecureVault.sbUrl}/rest/v1/user_notifications'),
             headers: SecureVault.headers,
             body: jsonEncode({
               'target_username': _replyTo!['username'],
-              'sender_name': widget.me['full_name'] ?? 'طالب',
+              'sender_name': '${widget.me['full_name'] ?? 'طالب'} (@$myU)',
               'title': '💬 رد جديد على رسالتك!',
               'body': '${widget.me['full_name']}: $rawTxt',
             }),
           );
         }
+        _msgCtrl.clear();
+        setState(() {
+          _replyTo = null;
+          _selectedBase64Img = '';
+        });
+        await _fetchMsgs(scrollToBottom: true);
       }
-
-      _msgCtrl.clear();
-      setState(() {
-        _replyTo = null;
-        _selectedBase64Img = '';
-      });
-      await _fetchMsgs(scrollToBottom: true);
     } catch (_) {}
     if (mounted) setState(() => _sending = false);
   }
 
   Future<void> _deleteMsg(int id) async {
     await http.delete(Uri.parse('${SecureVault.sbUrl}/rest/v1/discussions?id=eq.$id'), headers: SecureVault.headers);
-    _fetchMsgs();
+    setState(() => _msgs.removeWhere((m) => m['id'] == id));
+    await _saveLocalCache(_msgs);
   }
 
-  void _openPublicProfile(String username) {
-    if (username.isEmpty || username == 'admin') return;
-    SoundFX.tap();
-    Navigator.push(context, MaterialPageRoute(builder: (_) => PublicProfileScreen(targetUsername: username, me: widget.me)));
-  }
-
-  Widget _buildMessageImage(String imgData) {
-    if (imgData.startsWith('data:image')) {
-      try {
-        final base64Str = imgData.split(',').last;
-        return Image.memory(base64Decode(base64Str), height: 180, fit: BoxFit.cover);
-      } catch (_) {
-        return const SizedBox();
-      }
+  void _onAvatarTap(String username, String fullName) {
+    if (username.isEmpty) return;
+    final story = _activeStories[username];
+    if (story != null && story.isNotEmpty) {
+      showDialog(
+        context: context,
+        builder: (_) => AlertDialog(
+          title: Row(children: [const Icon(Icons.auto_awesome, color: Colors.amber), const SizedBox(width: 6), Expanded(child: Text('حالة $fullName (24 ساعة)'))]),
+          content: Text(story, style: const TextStyle(fontSize: 16, height: 1.5)),
+          actions: [
+            TextButton(
+              onPressed: () {
+                Navigator.pop(context);
+                Navigator.push(context, MaterialPageRoute(builder: (_) => PublicProfileScreen(targetUsername: username, me: widget.me)));
+              },
+              child: const Text('فتح الملف الشخصي 👤'),
+            ),
+            TextButton(onPressed: () => Navigator.pop(context), child: const Text('إغلاق')),
+          ],
+        ),
+      );
+    } else {
+      Navigator.push(context, MaterialPageRoute(builder: (_) => PublicProfileScreen(targetUsername: username, me: widget.me)));
     }
-    return Image.network(imgData, height: 180, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox());
+  }
+
+  String _fmtTime(dynamic iso) {
+    final dt = DateTime.tryParse((iso ?? '').toString())?.toLocal();
+    if (dt == null) return '';
+    return '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
   }
 
   @override
   void dispose() {
     _timer?.cancel();
     _scrollCtrl.dispose();
+    _msgCtrl.dispose();
     super.dispose();
   }
 
@@ -1636,7 +1819,6 @@ class _ChatTabState extends State<ChatTab> {
 
     return Column(
       children: [
-        // شريط المجموعات الدراسية + زر تنظيف الذاكرة
         Container(
           height: 46,
           padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -1659,9 +1841,10 @@ class _ChatTabState extends State<ChatTab> {
                           setState(() {
                             _activeRoom = r['id']!;
                             _msgs = [];
+                            _lastMsgId = 0;
                           });
                           _loadLocalCache();
-                          _fetchMsgs(scrollToBottom: true);
+                          _fetchMsgs(scrollToBottom: true, forceFull: true);
                         },
                       ),
                     );
@@ -1669,9 +1852,9 @@ class _ChatTabState extends State<ChatTab> {
                 ),
               ),
               IconButton(
-                tooltip: 'تنظيف الرسائل المؤقتة',
-                icon: const Icon(Icons.cleaning_services, size: 18, color: Colors.white60),
-                onPressed: _clearLocalChatCache,
+                tooltip: 'تحديث الرسائل',
+                icon: Icon(Icons.refresh, size: 20, color: gold),
+                onPressed: () => _fetchMsgs(scrollToBottom: true, forceFull: true),
               ),
             ],
           ),
@@ -1679,123 +1862,174 @@ class _ChatTabState extends State<ChatTab> {
         if (pinned.isNotEmpty)
           Container(
             width: double.infinity,
-            padding: const EdgeInsets.all(10),
+            padding: const EdgeInsets.all(8),
             color: gold.withOpacity(0.2),
             child: Row(
               children: [
-                Icon(Icons.push_pin, color: gold, size: 18),
+                Icon(Icons.push_pin, color: gold, size: 16),
                 const SizedBox(width: 6),
-                Expanded(child: Text('مثبت: ${pinned.last['message']}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13))),
+                Expanded(child: Text('مثبت: ${pinned.last['message']}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12))),
               ],
             ),
           ),
-        if (_msgs.length >= _limit)
-          TextButton(
-            onPressed: () {
-              setState(() => _limit += 30);
-              _fetchMsgs();
-            },
-            child: const Text('⬆️ تحميل رسائل أقدم'),
-          ),
         Expanded(
-          child: ListView.builder(
-            controller: _scrollCtrl,
-            physics: const BouncingScrollPhysics(),
-            padding: const EdgeInsets.all(12),
-            itemCount: normal.length,
-            itemBuilder: (_, i) {
-              final m = normal[i];
-              final isMe = m['username'] == widget.me['username'];
-              final isVip = m['is_vip'] == true;
-              final cleanText = (m['message'] ?? '').toString().replaceFirst(RegExp(r'^\[ROOM:[a-z]+\]\s*'), '');
+          child: normal.isEmpty
+              ? const Center(child: Text('لا توجد رسائل في هذه الغرفة بعد. ابدأ المحادثة! 💬', style: TextStyle(color: Colors.white60)))
+              : ListView.builder(
+                  controller: _scrollCtrl,
+                  physics: const BouncingScrollPhysics(),
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                  itemCount: normal.length,
+                  itemBuilder: (_, i) {
+                    final m = normal[i];
+                    final u = (m['username'] ?? '').toString();
+                    final isMe = u == widget.me['username'];
+                    final isVip = m['is_vip'] == true || u == 'haroon' || u == 'admin';
+                    final hasStory = _activeStories.containsKey(u);
+                    final rawMsg = (m['message'] ?? '').toString();
+                    final hasImg = rawMsg.contains('[IMG]');
+                    final cleanText = rawMsg.replaceFirst(RegExp(r'^\[ROOM:[a-z]+\]\s*'), '').replaceAll('[IMG]', '').trim();
 
-              return GestureDetector(
-                onLongPress: () {
-                  showModalBottomSheet(
-                    context: context,
-                    builder: (_) => Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        ListTile(
-                          leading: const Icon(Icons.reply),
-                          title: const Text('رد على الرسالة'),
-                          onTap: () {
-                            Navigator.pop(context);
-                            setState(() => _replyTo = m);
-                          },
-                        ),
-                        if (isMe) ...[
-                          ListTile(
-                            leading: const Icon(Icons.edit),
-                            title: const Text('تعديل الرسالة'),
-                            onTap: () {
-                              Navigator.pop(context);
-                              setState(() {
-                                _editingMsg = m;
-                                _msgCtrl.text = cleanText;
-                              });
-                            },
+                    return GestureDetector(
+                      onLongPress: () {
+                        showModalBottomSheet(
+                          context: context,
+                          builder: (_) => Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              ListTile(
+                                leading: const Icon(Icons.reply),
+                                title: const Text('رد على الرسالة (تليجرام)'),
+                                onTap: () {
+                                  Navigator.pop(context);
+                                  setState(() => _replyTo = m);
+                                },
+                              ),
+                              if (isMe) ...[
+                                ListTile(
+                                  leading: const Icon(Icons.edit),
+                                  title: const Text('تعديل الرسالة'),
+                                  onTap: () {
+                                    Navigator.pop(context);
+                                    setState(() {
+                                      _editingMsg = m;
+                                      _msgCtrl.text = cleanText;
+                                    });
+                                  },
+                                ),
+                                ListTile(
+                                  leading: const Icon(Icons.delete, color: Colors.redAccent),
+                                  title: const Text('حذف الرسالة'),
+                                  onTap: () {
+                                    Navigator.pop(context);
+                                    _deleteMsg(m['id']);
+                                  },
+                                ),
+                              ],
+                            ],
                           ),
-                          ListTile(
-                            leading: const Icon(Icons.delete, color: Colors.redAccent),
-                            title: const Text('حذف الرسالة نهائياً'),
-                            onTap: () {
-                              Navigator.pop(context);
-                              _deleteMsg(m['id']);
-                            },
-                          ),
-                        ],
-                      ],
-                    ),
-                  );
-                },
-                child: Container(
-                  margin: const EdgeInsets.only(bottom: 10),
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: isVip ? gold.withOpacity(0.14) : Theme.of(context).cardColor,
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: isVip ? gold : Colors.white12),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      InkWell(
-                        onTap: () => _openPublicProfile(m['username'] ?? ''),
+                        );
+                      },
+                      child: Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
                         child: Row(
+                          mainAxisAlignment: isMe ? MainAxisAlignment.end : MainAxisAlignment.start,
+                          crossAxisAlignment: CrossAxisAlignment.end,
                           children: [
-                            CircleAvatar(radius: 14, backgroundColor: gold, child: Text((m['full_name'] ?? 'ط')[0], style: const TextStyle(color: Colors.black, fontWeight: FontWeight.bold))),
-                            const SizedBox(width: 8),
-                            Text(m['full_name'] ?? '', style: TextStyle(fontWeight: FontWeight.bold, color: isVip ? gold : Colors.white)),
-                            if (isVip) const Text(' 👑', style: TextStyle(fontSize: 12)),
-                            const Spacer(),
-                            if (m['is_edited'] == true) const Text('معدّلة ', style: TextStyle(fontSize: 10, color: Colors.white54)),
+                            if (!isMe) ...[
+                              InkWell(
+                                onTap: () => _onAvatarTap(u, (m['full_name'] ?? 'طالب').toString()),
+                                child: Container(
+                                  padding: const EdgeInsets.all(2),
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    gradient: hasStory ? const LinearGradient(colors: [Colors.amber, Colors.pinkAccent, Colors.cyan]) : null,
+                                  ),
+                                  child: CircleAvatar(
+                                    radius: 16,
+                                    backgroundColor: gold,
+                                    child: Text((m['full_name'] ?? 'ط')[0], style: const TextStyle(color: Colors.black, fontWeight: FontWeight.bold, fontSize: 13)),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                            ],
+                            Flexible(
+                              child: Container(
+                                constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.76),
+                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                                decoration: BoxDecoration(
+                                  color: isMe ? const Color(0xFF2B5278) : const Color(0xFF182533),
+                                  borderRadius: BorderRadius.only(
+                                    topLeft: const Radius.circular(16),
+                                    topRight: const Radius.circular(16),
+                                    bottomLeft: Radius.circular(isMe ? 16 : 4),
+                                    bottomRight: Radius.circular(isMe ? 4 : 16),
+                                  ),
+                                  border: Border.all(color: isVip ? gold.withOpacity(0.5) : Colors.white10),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    if (!isMe)
+                                      InkWell(
+                                        onTap: () => _onAvatarTap(u, (m['full_name'] ?? 'طالب').toString()),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Text(m['full_name'] ?? '', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: gold)),
+                                            if (isVip) ...[
+                                              const SizedBox(width: 4),
+                                              const Icon(Icons.verified, color: Colors.lightBlueAccent, size: 14),
+                                            ],
+                                          ],
+                                        ),
+                                      ),
+                                    if ((m['reply_to_text'] ?? '').toString().isNotEmpty)
+                                      Container(
+                                        margin: const EdgeInsets.only(top: 4, bottom: 4),
+                                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                        decoration: BoxDecoration(
+                                          color: Colors.black26,
+                                          borderRadius: BorderRadius.circular(8),
+                                          border: Border(right: BorderSide(color: gold, width: 3)),
+                                        ),
+                                        child: Column(
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          children: [
+                                            Text('↩️ ${m['reply_to_name'] ?? 'رسالة'}', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: gold)),
+                                            Text('${m['reply_to_text']}', maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11, color: Colors.white70)),
+                                          ],
+                                        ),
+                                      ),
+                                    if (hasImg) _ManualChatImage(msgId: m['id'] as int),
+                                    if (cleanText.isNotEmpty)
+                                      Padding(
+                                        padding: const EdgeInsets.only(top: 2),
+                                        child: Text(cleanText, style: const TextStyle(fontSize: 14.5, height: 1.35)),
+                                      ),
+                                    const SizedBox(height: 3),
+                                    Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        if (m['is_edited'] == true) const Text('معدّلة • ', style: TextStyle(fontSize: 10, color: Colors.white54)),
+                                        Text(_fmtTime(m['created_at']), style: const TextStyle(fontSize: 10, color: Colors.white54)),
+                                        if (isMe) ...[
+                                          const SizedBox(width: 4),
+                                          const Icon(Icons.done_all, size: 14, color: Colors.lightBlueAccent),
+                                        ],
+                                      ],
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
                           ],
                         ),
                       ),
-                      if ((m['reply_to_text'] ?? '').toString().isNotEmpty)
-                        Container(
-                          margin: const EdgeInsets.only(top: 6),
-                          padding: const EdgeInsets.all(6),
-                          decoration: BoxDecoration(color: Colors.black26, borderRadius: BorderRadius.circular(8), border: Border(right: BorderSide(color: gold, width: 3))),
-                          child: Text('${m['reply_to_name']}: ${m['reply_to_text']}', style: const TextStyle(fontSize: 11, color: Colors.white70)),
-                        ),
-                      const SizedBox(height: 6),
-                      if ((m['image_url'] ?? '').toString().isNotEmpty)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 6),
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(10),
-                            child: _buildMessageImage(m['image_url'].toString()),
-                          ),
-                        ),
-                      if (cleanText.isNotEmpty) Text(cleanText, style: const TextStyle(fontSize: 14)),
-                    ],
-                  ),
+                    );
+                  },
                 ),
-              );
-            },
-          ),
         ),
         if (_selectedBase64Img.isNotEmpty)
           Container(
@@ -1805,7 +2039,7 @@ class _ChatTabState extends State<ChatTab> {
               children: [
                 const Icon(Icons.photo, color: Colors.greenAccent),
                 const SizedBox(width: 8),
-                const Expanded(child: Text('تم اختيار صورة من الاستديو وجاهزة للإرسال ✅', style: TextStyle(fontSize: 12))),
+                const Expanded(child: Text('صورة جاهزة للإرسال (لن تُحمّل تلقائياً لتوفير النت) ✅', style: TextStyle(fontSize: 12))),
                 IconButton(icon: const Icon(Icons.close, size: 18), onPressed: () => setState(() => _selectedBase64Img = '')),
               ],
             ),
@@ -1816,14 +2050,8 @@ class _ChatTabState extends State<ChatTab> {
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
             child: Row(
               children: [
-                Expanded(child: Text(_editingMsg != null ? '✏️ تعديل الرسالة...' : '↩️ رد على: ${_replyTo!['full_name']}')),
-                IconButton(
-                  icon: const Icon(Icons.close, size: 18),
-                  onPressed: () => setState(() {
-                    _replyTo = null;
-                    _editingMsg = null;
-                  }),
-                ),
+                Expanded(child: Text(_editingMsg != null ? '✏️ تعديل الرسالة...' : '↩️ رد على ${_replyTo!['full_name']}: ${(_replyTo!['message'] ?? '').toString().replaceAll('[IMG]', '')}', maxLines: 1, overflow: TextOverflow.ellipsis)),
+                IconButton(icon: const Icon(Icons.close, size: 18), onPressed: () => setState(() { _replyTo = null; _editingMsg = null; })),
               ],
             ),
           ),
@@ -1834,21 +2062,89 @@ class _ChatTabState extends State<ChatTab> {
             padding: const EdgeInsets.all(8),
             child: Row(
               children: [
-                IconButton(
-                  tooltip: 'إرفاق صورة من الاستديو',
-                  icon: Icon(Icons.photo_library, color: gold),
-                  onPressed: _pickImageFromGallery,
-                ),
-                Expanded(child: TextField(controller: _msgCtrl, decoration: const InputDecoration(hintText: 'اكتب سؤالك أو رسالتك...', border: OutlineInputBorder()))),
+                IconButton(tooltip: 'إرفاق صورة من الاستديو', icon: Icon(Icons.photo_library, color: gold), onPressed: _pickImageFromGallery),
+                Expanded(child: TextField(controller: _msgCtrl, decoration: const InputDecoration(hintText: 'اكتب رسالتك...', border: OutlineInputBorder(), contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10)))),
                 const SizedBox(width: 6),
-                IconButton(
-                  icon: _sending ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)) : Icon(Icons.send, color: gold),
-                  onPressed: _send,
+                CircleAvatar(
+                  backgroundColor: gold,
+                  child: IconButton(
+                    icon: _sending ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.black)) : const Icon(Icons.send, color: Colors.black, size: 20),
+                    onPressed: _send,
+                  ),
                 ),
               ],
             ),
           ),
       ],
+    );
+  }
+}
+
+class _ManualChatImage extends StatefulWidget {
+  final int msgId;
+  const _ManualChatImage({required this.msgId});
+  @override
+  State<_ManualChatImage> createState() => _ManualChatImageState();
+}
+
+class _ManualChatImageState extends State<_ManualChatImage> {
+  String? _b64;
+  bool _loading = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _checkDisk();
+  }
+
+  Future<void> _checkDisk() async {
+    final dir = await getApplicationDocumentsDirectory();
+    final f = File('${dir.path}/chat_img_${widget.msgId}.txt');
+    if (await f.exists() && mounted) {
+      setState(() => _b64 = f.readAsStringSync());
+    }
+  }
+
+  Future<void> _downloadOnce() async {
+    if (_loading) return;
+    setState(() => _loading = true);
+    try {
+      final res = await http.get(Uri.parse('${SecureVault.sbUrl}/rest/v1/discussions?id=eq.${widget.msgId}&select=image_url'), headers: SecureVault.headers);
+      if (res.statusCode == 200) {
+        final list = jsonDecode(res.body) as List;
+        if (list.isNotEmpty) {
+          final img = (list.first['image_url'] ?? '').toString();
+          if (img.isNotEmpty) {
+            final dir = await getApplicationDocumentsDirectory();
+            await File('${dir.path}/chat_img_${widget.msgId}.txt').writeAsString(img);
+            if (mounted) setState(() => _b64 = img);
+          }
+        }
+      }
+    } catch (_) {}
+    if (mounted) setState(() => _loading = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_b64 != null && _b64!.startsWith('data:image')) {
+      try {
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(10),
+            child: Image.memory(base64Decode(_b64!.split(',').last), height: 180, fit: BoxFit.cover),
+          ),
+        );
+      } catch (_) {}
+    }
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: OutlinedButton.icon(
+        icon: _loading ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.download, size: 16),
+        label: Text(_loading ? 'جاري التحميل...' : '🖼️ صورة مرفقة • اضغط للتحميل والحفظ', style: const TextStyle(fontSize: 12)),
+        onPressed: _downloadOnce,
+      ),
     );
   }
 }
@@ -1866,6 +2162,8 @@ class PublicProfileScreen extends StatefulWidget {
 class _PublicProfileScreenState extends State<PublicProfileScreen> {
   Map<String, dynamic>? _user;
   bool _isFollowing = false;
+  bool _hasLiked = false;
+  String? _storyText;
   int _sessionTapLikes = 0;
   final List<int> _floatingHearts = [];
   Timer? _flushLikesTimer;
@@ -1888,48 +2186,40 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
       final rels = jsonDecode(rRes.body) as List;
       setState(() {
         _isFollowing = rels.any((r) => r['rel_type'] == 'follow');
+        _hasLiked = rels.any((r) => r['rel_type'] == 'like');
       });
     }
   }
 
-  void _rapidTapLike() {
+  Future<void> _rapidTapLike() async {
     if (_user == null) return;
-    SoundFX.tap();
-    final heartId = DateTime.now().microsecondsSinceEpoch;
+    final myU = widget.me['username'];
+    if (myU == widget.targetUsername) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('⚠️ لا يمكنك الإعجاب بملفك الشخصي!')));
+      return;
+    }
+    if (_hasLiked) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('❤️ لقد أعجبت بهذا الملف مسبقاً (إعجاب واحد لكل شخص).')));
+      return;
+    }
+    SoundFX.success();
+    final newCount = ((_user!['likes_count'] ?? 0) as int) + 1;
     setState(() {
-      _sessionTapLikes += 1;
-      _user!['likes_count'] = ((_user!['likes_count'] ?? 0) as int) + 1;
-      _floatingHearts.add(heartId);
+      _hasLiked = true;
+      _user!['likes_count'] = newCount;
     });
-
-    Future.delayed(const Duration(milliseconds: 700), () {
-      if (mounted) setState(() => _floatingHearts.remove(heartId));
-    });
-
-    _flushLikesTimer?.cancel();
-    _flushLikesTimer = Timer(const Duration(milliseconds: 800), () async {
-      final batch = _sessionTapLikes;
-      _sessionTapLikes = 0;
-      if (batch <= 0 || _user == null) return;
-      final totalLikes = (_user!['likes_count'] ?? 0) as int;
-      await http.patch(
-        Uri.parse('${SecureVault.sbUrl}/rest/v1/students?username=eq.${widget.targetUsername}'),
-        headers: SecureVault.headers,
-        body: jsonEncode({'likes_count': totalLikes}),
-      );
-      if (widget.me['username'] != widget.targetUsername) {
-        await http.post(
-          Uri.parse('${SecureVault.sbUrl}/rest/v1/user_notifications'),
-          headers: SecureVault.headers,
-          body: jsonEncode({
-            'target_username': widget.targetUsername,
-            'sender_name': widget.me['full_name'] ?? widget.me['username'],
-            'title': '❤️ تفاعل ناري على ملفك!',
-            'body': '${widget.me['full_name']} أرسل لك +$batch إعجاب متتالي!',
-          }),
-        );
-      }
-    });
+    await http.post(Uri.parse('${SecureVault.sbUrl}/rest/v1/user_relations'), headers: SecureVault.headers, body: jsonEncode({'follower_username': myU, 'target_username': widget.targetUsername, 'rel_type': 'like'}));
+    await http.patch(Uri.parse('${SecureVault.sbUrl}/rest/v1/students?username=eq.${widget.targetUsername}'), headers: SecureVault.headers, body: jsonEncode({'likes_count': newCount}));
+    await http.post(
+      Uri.parse('${SecureVault.sbUrl}/rest/v1/user_notifications'),
+      headers: SecureVault.headers,
+      body: jsonEncode({
+        'target_username': widget.targetUsername,
+        'sender_name': '${widget.me['full_name'] ?? myU} (@$myU)',
+        'title': '❤️ إعجاب جديد بملفك!',
+        'body': '${widget.me['full_name']} (@$myU) أعجب بملفك الشخصي (اضغط للعرض).',
+      }),
+    );
   }
 
   Future<void> _toggleFollow() async {
@@ -1948,7 +2238,7 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
         'target_username': widget.targetUsername,
         'sender_name': widget.me['full_name'] ?? myU,
         'title': '👥 متابع جديد!',
-        'body': '${widget.me['full_name']} بدأ بمتابعتك الآن.',
+        'body': '${widget.me['full_name']} (@$myU) بدأ بمتابعتك الآن (اضغط للعرض).',
       }));
     }
 
@@ -1996,7 +2286,7 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
                     children: [
                       CircleAvatar(radius: 42, backgroundColor: gold, child: Text((_user!['full_name'] ?? 'ط')[0], style: const TextStyle(fontSize: 34, color: Colors.black, fontWeight: FontWeight.bold))),
                       const SizedBox(height: 10),
-                      Text('${_user!['full_name']} ${isVip ? (_user!['vip_status_emoji'] ?? '👑') : ''}', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+                      Row(mainAxisAlignment: MainAxisAlignment.center, children: [Text('${_user!['full_name']}', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)), if (isVip || _user!['username'] == 'haroon') ...[const SizedBox(width: 6), const Icon(Icons.verified, color: Colors.lightBlueAccent, size: 20)]]),
                       Text(_user!['bio'] ?? 'طالب طموح في منصة صبري', textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70)),
                       const SizedBox(height: 16),
                       Row(
@@ -2300,11 +2590,71 @@ class MyProfileHubTab extends StatefulWidget {
 
 class _MyProfileHubTabState extends State<MyProfileHubTab> {
   List<dynamic> _followersList = [];
+  String? _localAvatarPath;
+  String? _myStory;
 
   @override
   void initState() {
     super.initState();
     _loadMyFollowers();
+    _loadLocalAvatar();
+  }
+
+  Future<void> _loadLocalAvatar() async {
+    final u = widget.me['username'] ?? 'student';
+    final dir = await getApplicationDocumentsDirectory();
+    final f = File('${dir.path}/avatar_$u.jpg');
+    final p = await SharedPreferences.getInstance();
+    if (mounted) {
+      setState(() {
+        if (f.existsSync()) _localAvatarPath = f.path;
+        _myStory = p.getString('my_story_$u');
+      });
+    }
+  }
+
+  Future<void> _pickLocalAvatar() async {
+    final picker = ImagePicker();
+    final XFile? img = await picker.pickImage(source: ImageSource.gallery, imageQuality: 70, maxWidth: 500);
+    if (img == null) return;
+    final u = widget.me['username'] ?? 'student';
+    final dir = await getApplicationDocumentsDirectory();
+    final dest = File('${dir.path}/avatar_$u.jpg');
+    await File(img.path).copy(dest.path);
+    if (mounted) setState(() => _localAvatarPath = dest.path);
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('✅ تم حفظ صورتك محلياً في الهاتف (لن تستهلك نت أبداً)!')));
+  }
+
+  void _post24hStory() {
+    final ctrl = TextEditingController();
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('✨ نشر حالة نصية لمدة 24 ساعة'),
+        content: TextField(controller: ctrl, maxLength: 140, decoration: const InputDecoration(hintText: 'اكتب حالتك الدراسية اليوم...', border: OutlineInputBorder())),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
+          ElevatedButton(
+            onPressed: () async {
+              final txt = ctrl.text.trim();
+              if (txt.isEmpty) return;
+              final u = widget.me['username'] ?? 'student';
+              final p = await SharedPreferences.getInstance();
+              await p.setString('my_story_$u', txt);
+              await http.post(Uri.parse('${SecureVault.sbUrl}/rest/v1/discussions'), headers: SecureVault.headers, body: jsonEncode({
+                'username': u,
+                'full_name': widget.me['full_name'] ?? 'طالب',
+                'is_vip': widget.me['is_vip'] == true,
+                'message': '[STORY_24H] $txt',
+              }));
+              if (mounted) setState(() => _myStory = txt);
+              if (ctx.mounted) Navigator.pop(ctx);
+            },
+            child: const Text('نشر للجميع 🚀'),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _loadMyFollowers() async {
@@ -2437,16 +2787,25 @@ class _MyProfileHubTabState extends State<MyProfileHubTab> {
                 ],
               ),
               const SizedBox(height: 10),
-              CircleAvatar(
-                radius: 44,
-                backgroundColor: gold,
-                child: Text((widget.me['full_name'] ?? 'ط')[0], style: const TextStyle(fontSize: 36, color: Colors.black, fontWeight: FontWeight.bold)),
+              InkWell(
+                onTap: _pickLocalAvatar,
+                child: Container(
+                  padding: const EdgeInsets.all(3),
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: (_myStory != null && _myStory!.isNotEmpty) ? const LinearGradient(colors: [Colors.amber, Colors.pinkAccent, Colors.cyan]) : null,
+                  ),
+                  child: CircleAvatar(
+                    radius: 44,
+                    backgroundColor: gold,
+                    backgroundImage: _localAvatarPath != null ? FileImage(File(_localAvatarPath!)) : null,
+                    child: _localAvatarPath == null ? Text((widget.me['full_name'] ?? 'ط')[0], style: const TextStyle(fontSize: 36, color: Colors.black, fontWeight: FontWeight.bold)) : null,
+                  ),
+                ),
               ),
+              TextButton.icon(onPressed: _post24hStory, icon: const Icon(Icons.auto_awesome, size: 16), label: Text(_myStory != null ? 'حالتي: $_myStory' : 'إضافة حالة نصية (24 ساعة)')),
               const SizedBox(height: 10),
-              Text(
-                '${widget.me['full_name'] ?? 'طالب'} ${isVip ? (widget.me['vip_status_emoji'] ?? '👑') : ''}',
-                style: const TextStyle(fontSize: 21, fontWeight: FontWeight.bold),
-              ),
+              Row(mainAxisAlignment: MainAxisAlignment.center, children: [Text('${widget.me['full_name'] ?? 'طالب'}', style: const TextStyle(fontSize: 21, fontWeight: FontWeight.bold)), if (isVip || widget.me['username'] == 'haroon') ...[const SizedBox(width: 6), const Icon(Icons.verified, color: Colors.lightBlueAccent, size: 20)]]),
               const SizedBox(height: 4),
               Text(widget.me['bio'] ?? 'طالب طموح في منصة صبري للقبول الجامعي', textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70)),
               const SizedBox(height: 16),
@@ -2789,7 +3148,6 @@ class _SupportChatScreenState extends State<SupportChatScreen> {
       'sender_role': 'student',
       'message': txt,
     }));
-    await SecureVault.notifyAdmin('📩 **رسالة جديدة للمطور من الطالب:**\n👤 $name (`$u`)\n💬 $txt\n\nللرد عليه اكتب في البوت:\n`/reply $u ردك هنا`');
     _load();
   }
 
