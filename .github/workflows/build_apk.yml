@@ -22,24 +22,38 @@ jobs:
         run: |
           python3 -c '
           import os, re
-          if os.path.exists("android/app/build.gradle.kts"):
-              p = "android/app/build.gradle.kts"
-              c = open(p).read()
+          kts = "android/app/build.gradle.kts"
+          gr = "android/app/build.gradle"
+          if os.path.exists(kts):
+              c = open(kts, encoding="utf-8").read()
               c = re.sub(r"minSdk\s*=\s*[^\n]+", "minSdk = 23", c)
-              c = c.replace("defaultConfig {", "defaultConfig {\n        multiDexEnabled = true")
-              c = c.replace("compileOptions {", "compileOptions {\n        isCoreLibraryDesugaringEnabled = true")
-              c += "\ndependencies {\n    coreLibraryDesugaring(\"com.android.tools:desugar_jdk_libs:2.1.4\")\n}\n"
-              open(p, "w").write(c)
-          elif os.path.exists("android/app/build.gradle"):
-              p = "android/app/build.gradle"
-              c = open(p).read()
+              c = re.sub(r"compileSdk\s*=\s*[^\n]+", "compileSdk = 35", c)
+              if "multiDexEnabled" not in c:
+                  c = re.sub(r"(defaultConfig\s*\{)", r"\1\n        multiDexEnabled = true", c, count=1)
+              if "isCoreLibraryDesugaringEnabled" not in c:
+                  if "compileOptions {" in c:
+                      c = re.sub(r"(compileOptions\s*\{)", r"\1\n        isCoreLibraryDesugaringEnabled = true", c, count=1)
+                  else:
+                      c += "\nandroid {\n    compileOptions {\n        isCoreLibraryDesugaringEnabled = true\n    }\n}\n"
+              if "desugar_jdk_libs" not in c:
+                  c += "\ndependencies {\n    coreLibraryDesugaring(\"com.android.tools:desugar_jdk_libs:2.1.4\")\n}\n"
+              open(kts, "w", encoding="utf-8").write(c)
+          elif os.path.exists(gr):
+              c = open(gr, encoding="utf-8").read()
               c = re.sub(r"minSdkVersion\s+[^\n]+", "minSdkVersion 23", c)
-              c = c.replace("defaultConfig {", "defaultConfig {\n        multiDexEnabled true")
-              c = c.replace("compileOptions {", "compileOptions {\n        coreLibraryDesugaringEnabled true")
-              c += "\ndependencies {\n    coreLibraryDesugaring '''com.android.tools:desugar_jdk_libs:2.1.4'''\n}\n"
-              open(p, "w").write(c)
+              c = re.sub(r"compileSdkVersion\s+[^\n]+", "compileSdkVersion 35", c)
+              if "multiDexEnabled" not in c:
+                  c = re.sub(r"(defaultConfig\s*\{)", r"\1\n        multiDexEnabled true", c, count=1)
+              if "coreLibraryDesugaringEnabled" not in c:
+                  if "compileOptions {" in c:
+                      c = re.sub(r"(compileOptions\s*\{)", r"\1\n        coreLibraryDesugaringEnabled true", c, count=1)
+                  else:
+                      c += "\nandroid {\n    compileOptions {\n        coreLibraryDesugaringEnabled true\n    }\n}\n"
+              if "desugar_jdk_libs" not in c:
+                  c += "\ndependencies {\n    coreLibraryDesugaring '''com.android.tools:desugar_jdk_libs:2.1.4'''\n}\n"
+              open(gr, "w", encoding="utf-8").write(c)
           '
-      - run: flutter build apk --release --target-platform android-arm64 --obfuscate --split-debug-info=build/debug-info --no-tree-shake-icons --no-shrink
+      - run: flutter build apk --release --target-platform android-arm64 --no-tree-shake-icons --no-shrink
       - uses: actions/upload-artifact@v4
         with:
           name: Sabri-Final-APK
