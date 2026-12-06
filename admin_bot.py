@@ -57,7 +57,7 @@ def _clean_headers(h):
     return {str(k): _clean_str(v) for k, v in h.items()}
 
 def sb_req(path, method="GET", data=None):
-    url = f"{_clean_str(SB_URL).rstrip(\"/\")}/rest/v1/{str(path).lstrip(\"/\")}"
+    url = f"{_clean_str(SB_URL).rstrip("/")}/rest/v1/{str(path).lstrip("/")}"
     headers = {
         "apikey": _clean_str(SB_KEY),
         "Authorization": f"Bearer {_clean_str(SB_KEY)}",
