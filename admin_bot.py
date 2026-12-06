@@ -449,3 +449,41 @@ def watch_support_messages():
 threading.Thread(target=watch_support_messages, daemon=True).start()
 
 bot.infinity_polling(skip_pending=True)
+
+
+
+
+@bot.message_handler(commands=["bulkdel"])
+def bulk_delete_cmd(msg):
+    if msg.chat.id != ADMIN_ID:
+        return
+    parts = (msg.text or "").split(None, 1)
+    if len(parts) < 2 or not parts[1].strip():
+        bot.send_message(ADMIN_ID, "الصيغة: `/bulkdel 70-75` أو `/bulkdel 71,73,75`", parse_mode="Markdown")
+        return
+    spec = parts[1].strip()
+    ids = set()
+    for token in re.split(r"[\s,]+", spec):
+        if not token:
+            continue
+        rng = re.fullmatch(r"(\d+)\s*-\s*(\d+)", token)
+        if rng:
+            a, b = int(rng.group(1)), int(rng.group(2))
+            if a > b:
+                a, b = b, a
+            if b - a > 500:
+                bot.send_message(ADMIN_ID, "⚠️ الحد الأقصى للنطاق 500 رسالة في المرة الواحدة.")
+                return
+            ids.update(range(a, b + 1))
+        elif token.isdigit():
+            ids.add(int(token))
+    if not ids:
+        bot.send_message(ADMIN_ID, "❌ لم يتم التعرف على أرقام صحيحة. مثال: `/bulkdel 70-75`", parse_mode="Markdown")
+        return
+    sorted_ids = sorted(ids)
+    in_expr = ",".join(str(x) for x in sorted_ids)
+    dst, dres = sb_req(f"discussions?id=in.({urllib.parse.quote(in_expr)})", "DELETE")
+    if _sb_ok(dst):
+        bot.send_message(ADMIN_ID, f"🗑️ تم حذف *({len(sorted_ids)})* رسالة من `discussions` بنجاح!", parse_mode="Markdown")
+    else:
+        bot.send_message(ADMIN_ID, f"⚠️ فشل الحذف الجماعي ({dst}): {dres}")

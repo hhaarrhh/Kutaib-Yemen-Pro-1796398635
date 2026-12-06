@@ -1647,7 +1647,7 @@ class _ChatTabState extends State<ChatTab> {
     _isFetching = true;
     try {
       const cols = 'id,username,full_name,is_vip,specialty,message,is_admin_topic,created_at,reply_to_name,reply_to_text,is_edited';
-      final filter = (!forceFull && _lastMsgId > 0) ? 'id=gt.$_lastMsgId&order=id.asc' : 'order=id.desc&limit=45';
+      final filter = 'order=id.desc&limit=45';
       final res = await http.get(Uri.parse('${SecureVault.sbUrl}/rest/v1/discussions?select=$cols&$filter'), headers: SecureVault.headers);
       if (res.statusCode == 200 && mounted) {
         var fetched = jsonDecode(res.body) as List;
@@ -1682,10 +1682,17 @@ class _ChatTabState extends State<ChatTab> {
             if (forceFull || _msgs.isEmpty) {
               _msgs = chatOnly;
             } else {
-              final existingIds = _msgs.map((e) => e['id']).toSet();
-              for (final item in chatOnly) {
-                if (!existingIds.contains(item['id'])) _msgs.add(item);
+              final byId = <dynamic, dynamic>{};
+              for (final m in _msgs) {
+                if (m is Map && m['id'] != null) byId[m['id']] = m;
               }
+              final recentIds = fetched.map((e) => e is Map ? e['id'] : null).where((id) => id != null).toSet();
+              final chatOnlyIds = chatOnly.map((e) => e is Map ? e['id'] : null).where((id) => id != null).toSet();
+              byId.removeWhere((id, _) => recentIds.contains(id) && !chatOnlyIds.contains(id));
+              for (final item in chatOnly) {
+                if (item is Map && item['id'] != null) byId[item['id']] = item;
+              }
+              _msgs = byId.values.toList();
             }
           });
           await _saveLocalCache(_msgs);
