@@ -123,7 +123,12 @@ def reply_student(msg):
 
 @bot.callback_query_handler(func=lambda c: c.message.chat.id == ADMIN_ID)
 def cb(c):
+    try:
+        bot.answer_callback_query(c.id)
+    except Exception:
+        pass
     d = c.data
+    try:
 
     if d == "add_book":
         bot.send_message(ADMIN_ID, "🏛️ اختر **الجامعة** للملزمة:", parse_mode="Markdown", reply_markup=uni_keyboard("b_uni"))
@@ -237,6 +242,12 @@ def cb(c):
             for x in msgs:
                 lines.append(f"• ID `{x.get('id')}` ({x.get('full_name')}): {x.get('message')[:35]}")
         bot.send_message(ADMIN_ID, "\n".join(lines), parse_mode="Markdown")
+    except Exception as e:
+        print(f"[CB ERROR] {d}: {e}", flush=True)
+        try:
+            bot.send_message(ADMIN_ID, f"⚠️ خطأ في تنفيذ الزر ({d}): {e}")
+        except Exception:
+            pass
 
 @bot.message_handler(commands=["delbook", "delq", "delmsg"])
 def del_items(msg):
