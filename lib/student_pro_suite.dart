@@ -25,7 +25,7 @@ class _StudentProSuiteScreenState extends State<StudentProSuiteScreen> {
     '🛡️ الأمان والتوفير (15)',
   ];
 
-  List> get _allFeatures => [
+  List<Map<String, dynamic>> get _allFeatures => [
     // 1. الدراسة والتركيز (1-15)
     {'id': 1, 'cat': 1, 'icon': Icons.timer, 'title': 'مؤقت بومودورو الذكي (25/5)', 'sub': 'جلسات تركيز 25 دقيقة واستراحة 5 دقائق', 'type': 'pomodoro'},
     {'id': 2, 'cat': 1, 'icon': Icons.hourglass_bottom, 'title': 'مؤقت المذاكرة المفتوح (Stopwatch)', 'sub': 'قياس ساعات دراستك الفعلية بدقة', 'type': 'stopwatch'},
@@ -238,7 +238,7 @@ class _FeatureRunnerState extends State<_FeatureRunner> {
   final _c2 = TextEditingController();
   final _c3 = TextEditingController();
   String _out = '';
-  List> _items = [];
+  List<Map<String, String>> _items = [];
   int _cardIdx = 0;
   bool _showBack = false;
   int _mathA = 14, _mathB = 19;

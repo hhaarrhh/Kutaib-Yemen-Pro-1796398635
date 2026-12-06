@@ -1600,7 +1600,7 @@ class _ChatTabState extends State<ChatTab> {
   bool _isFetching = false;
   int _lastMsgId = 0;
 
-  final List> _rooms = [
+  final List<Map<String, String>> _rooms = [
     {'id': 'general', 'name': '💬 النقاش العام'},
     {'id': 'med', 'name': '🩺 الطب والعلوم'},
     {'id': 'eng', 'name': '💻 الهندسة والحاسوب'},
