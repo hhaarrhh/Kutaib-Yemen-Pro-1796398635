@@ -16,7 +16,7 @@ jobs:
         with:
           channel: 'stable'
       - run: flutter create . --project-name sabri --platforms=android
-      - run: sed -i 's/<application/<uses-permission android:name="android.permission.INTERNET"\/>\n    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"\/>\n    <application/' android/app/src/main/AndroidManifest.xml
+      - run: sed -i 's/<application/<uses-permission android:name="android.permission.INTERNET"\/>\n    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"\/>\n    <application android:requestLegacyExternalStorage="true"/' android/app/src/main/AndroidManifest.xml
       - run: flutter pub get
       - name: Harden Gradle
         run: |
