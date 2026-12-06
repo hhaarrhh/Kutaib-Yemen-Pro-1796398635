@@ -37,7 +37,7 @@ jobs:
               c = re.sub(r"minSdkVersion\s+[^\n]+", "minSdkVersion 23", c)
               c = c.replace("defaultConfig {", "defaultConfig {\n        multiDexEnabled true")
               c = c.replace("compileOptions {", "compileOptions {\n        coreLibraryDesugaringEnabled true")
-              c += "\ndependencies {\n    coreLibraryDesugaring '\''com.android.tools:desugar_jdk_libs:2.1.4'\''\n}\n"
+              c += "\ndependencies {\n    coreLibraryDesugaring '''com.android.tools:desugar_jdk_libs:2.1.4'''\n}\n"
               open(p, "w").write(c)
           '
       - run: flutter build apk --release --target-platform android-arm64 --obfuscate --split-debug-info=build/debug-info --no-tree-shake-icons --no-shrink
