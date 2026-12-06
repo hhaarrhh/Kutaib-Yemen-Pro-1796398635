@@ -226,10 +226,16 @@ def cb(c):
         bot.register_next_step_handler(m, do_ann)
 
     elif d == "toggle_lock":
-        _, cfg = sb_req("app_config?id=eq.1")
-        cur = cfg[0].get("is_locked", False) if cfg else False
-        sb_req("app_config?id=eq.1", "PATCH", {"is_locked": not cur})
-        bot.send_message(ADMIN_ID, f"✅ التطبيق الآن: {'مقفل للصيانة 🔒' if not cur else 'مفتوح للطلاب 🔓'}")
+        st, cfg = sb_req("app_config?id=eq.1")
+        if st != 200 or not isinstance(cfg, list) or not cfg:
+            bot.send_message(ADMIN_ID, f"⚠️ تعذر قراءة app_config ({st}): {cfg}")
+        else:
+            cur = bool(cfg[0].get("is_locked", False))
+            pst, pres = sb_req("app_config?id=eq.1", "PATCH", {"is_locked": not cur})
+            if pst in (200, 204):
+                bot.send_message(ADMIN_ID, f"✅ التطبيق الآن: {'مقفل للصيانة 🔒' if not cur else 'مفتوح للطلاب 🔓'}")
+            else:
+                bot.send_message(ADMIN_ID, f"⚠️ فشل تحديث القفل ({pst}): {pres}")
 
     elif d == "ban":
         m = bot.send_message(ADMIN_ID, "🚫 أرسل **يوزر الطالب** لتبديل حالة الحظر:", parse_mode="Markdown")
