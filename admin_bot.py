@@ -27,8 +27,8 @@ import json
 
 TOKEN = os.getenv("TOKEN") or os.getenv("BOT_TOKEN") or ""
 ADMIN_ID = int(os.getenv("ADMIN_TELEGRAM_ID") or os.getenv("ADMIN_ID") or "6273428309")
-SB_URL = "https://wrvgzszymptkksbwtlpc.supabase.co"
-SB_KEY = os.getenv("SB_KEY") or os.getenv("SUPABASE_KEY") or ""
+SB_URL = "".join(str("https://wrvgzszymptkksbwtlpc.supabase.co").splitlines()).strip()
+SB_KEY = "".join(str(os.getenv("SB_KEY") or os.getenv("SUPABASE_KEY") or "").splitlines()).strip()
 
 bot = telebot.TeleBot(TOKEN)
 temp_data = {}
@@ -47,11 +47,20 @@ APP_SPECS = [
 def _clean_hdr_val(val):
     return "".join(str(val or "").splitlines()).strip()
 
+
+def _clean_str(v):
+    return "".join(str(v or "").splitlines()).strip()
+
+def _clean_headers(h):
+    if not isinstance(h, dict):
+        return h
+    return {str(k): _clean_str(v) for k, v in h.items()}
+
 def sb_req(path, method="GET", data=None):
     url = f"{SB_URL}/rest/v1/{path}"
     headers = {
-        "apikey": SB_KEY,
-        "Authorization": f"Bearer {SB_KEY}",
+        "apikey": _clean_str(SB_KEY),
+        "Authorization": _clean_str(f"Bearer {SB_KEY)}",
         "Content-Type": "application/json",
         "Prefer": "return=representation"
     }
